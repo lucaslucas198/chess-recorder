@@ -6,6 +6,7 @@ import pytest
 
 from chess_recorder.controller import Controller, Options
 from chess_recorder.engine import Analysis
+from chess_recorder.history import History
 from chess_recorder.openings import gambits
 from chess_recorder.overlay import arrow_mask
 from chess_recorder.tracker import GameTracker
@@ -356,3 +357,29 @@ def test_a_weaker_engine_waits_for_its_real_choice(make):
     controller.engine.final = True
     clock.run(0.3)
     assert site.arrow
+
+
+def test_learns_from_a_recorded_game(make, tmp_path):
+    """Play a bad move, start again, and get reminded of it."""
+    site = Site()
+    controller, clock = make(site)
+    history = controller.history = History(tmp_path / "games")
+    plain = controller.engine.look
+
+    def look(board):  # everything after g4 looks bad for White
+        found = plain(board)
+        return found and found._replace(white_share=0.3 if len(site.board.move_stack) > 2 else 0.6)
+
+    controller.engine.look = look
+    clock.run(0.6)
+    for san in ("e4", "e5", "g4", "d5", "h4", "a5", "h5", "a4", "h6", "a3"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    history.refresh()
+    assert history.total().games == 1
+    site.board = chess.Board()
+    clock.run(0.6)
+    for san in ("e4", "e5"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    assert controller.detail == "Last time g4 went wrong here" and site.arrow

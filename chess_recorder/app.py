@@ -69,6 +69,7 @@ QPushButton:hover { background: #2e3238; color: #f1f3f5; }
 QPushButton:pressed { background: #26292e; }
 QPushButton#main { background: #2578ff; color: white; font-weight: 600; }
 QPushButton#main:hover { background: #3d88ff; }
+QPushButton#main:disabled { background: transparent; color: #3fb950; }
 QPushButton#offer { background: #4a3517; color: #ffc97a; font-weight: 600; }
 QPushButton#offer:hover { background: #5c421d; }
 QMenu { background: #282b30; border: 1px solid #393e45; border-radius: 10px; padding: 6px; }

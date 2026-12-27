@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: macos-26
@@ -37,12 +41,14 @@ jobs:
         with: {python-version: "3.13", cache: pip}
       - run: pip install -q -r requirements.txt "pyinstaller>=6.20,<7" pillow
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
-      - run: pyinstaller --noconfirm --log-level WARN packaging/mac.spec
-      - name: Make the disk image
+      - if: startsWith(github.ref, 'refs/heads/try-')
         run: |
-          mkdir disk && cp -R "dist/Chess Recorder.app" disk/ && ln -s /Applications disk/Applications
-          hdiutil create -quiet -volname "Chess Recorder" -srcfolder disk -format UDZO "Chess-Recorder-${{ matrix.kind }}.dmg"
-          ls -lh *.dmg
+          f=$(find engine -type f -perm +111 -name 'stockfish*' | head -1); ls -l "$f"; lipo -info "$f"; codesign -dv "$f" 2>&1 | head -8
+          sysctl -n machdep.cpu.brand_string
+          try() { echo "== $1"; printf 'go depth 5\n' | { cat; sleep 3; echo quit; } | "$2" | tail -1; echo "exit ${PIPESTATUS[1]}"; }
+          try original "$f"; lipo "$f" -thin "$(uname -m)" -output thin && chmod +x thin && try thin ./thin
+          cp thin signed && codesign --force -s - signed && try signed ./signed; true
+      - run: bash packaging/build_mac.sh "Chess-Recorder-${{ matrix.kind }}.dmg"
       - name: Install it the way the README says, then check it
         run: |
           rm -rf "$HOME/Library/Application Support/Chess Recorder"

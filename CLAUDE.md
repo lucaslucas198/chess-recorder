@@ -17,6 +17,10 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/gambits.py`: the window for picking gambits; `widgets.py`: switch, segments
 - `chess_recorder/rating.py`, `ratings.onnx`: reads the opponent's rating next to the board
 - `chess_recorder/focus.py`: keeps the browser in front on a Mac
+- `chess_recorder/history.py`: learns from the recorded games (`games/*.pgn` with scores)
+- `chess_recorder/store.py`: where files are kept, settings; `selftest.py`: `--self-test`
+- `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
+- `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
 - `training/`: how the `.onnx` files and `openings.json` were made (not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
@@ -41,4 +45,10 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - Speed matters: the engine streams its answer, so the arrow shows after 0.1 s of
   thinking and is refined until 0.8 s.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
+- To publish a new download, raise `__version__` in `chess_recorder/__init__.py` and push to
+  `main`. GitHub tests on a Mac, builds both `.dmg` files and makes the release.
+- The Mac app has no paid Apple signature, so macOS forgets its permissions on every update.
+  `forget_old_version` clears the dead entries so that it asks again.
+- An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
+  they stay in this folder (`data/`, `games/`).
 - Auto-move starts off every time and stops when the user moves the mouse.
