@@ -1,0 +1,49 @@
+import sys,time,os,threading; H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+'/..'); out=sys.argv[1]
+os.environ["QT_MAC_SET_RAISE_PROCESS"]="0"
+from pathlib import Path
+from chess_recorder import app as A, permissions
+A.SETTINGS=Path(out)/"d/s.json"; A.TEMPLATES=Path(out)/"d/p.npz"; A.GAMES=Path(out)/"games"
+from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer
+from AppKit import NSWorkspace
+import mss,mss.tools
+def t(): return f"{time.time():.2f}"
+print(t(),"PERM screen",permissions.can_see_screen(),"mouse",permissions.can_use_mouse(),flush=True)
+app=QApplication([]); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
+w=A.Window(); w.begin()
+o=w.view.show_arrow; h=w.view.hide_arrow
+def show(*a): print(t(),"APP arrow",a,flush=True); return o(*a)
+def hide():
+    if w.view.arrow.current: print(t(),"APP arrow hidden",flush=True)
+    h()
+w.view.show_arrow=show; w.view.hide_arrow=hide
+def shot(n):
+    try: s=w.capture._mss.grab(w.capture._mss.monitors[0]); mss.tools.to_png(s.rgb,s.size,output=f"{out}/{n}.png")
+    except Exception as e: print("SHOT",e,flush=True)
+def log(m=""): print(t(),"STATE",m,w.title.text(),"|",w.detail.text(),"|",w.opening.toolTip(),"|",w.level_text.text(),"| elo",w.controller.engine and w.controller.engine.elo,"|",w.controller.auto_problem,"|",w.moves.toPlainText(),flush=True)
+last=[None]
+def front():
+    f=NSWorkspace.sharedWorkspace().frontmostApplication(); n="US" if f and f.processIdentifier()==os.getpid() else f"{f.localizedName()} {f.processIdentifier()}" if f else None
+    if n!=last[0]: last[0]=n; print(t(),"FRONT",n,flush=True)
+F=QTimer(); F.timeout.connect(front); F.start(50)
+from pynput.mouse import Controller,Button
+M=Controller()
+def hand(f): threading.Thread(target=f,daemon=True).start()
+X,Y=60+70+4.5*60,30+110+6.5*60
+def click(x,y): M.position=(x,y); time.sleep(.1); M.press(Button.left); time.sleep(.06); M.release(Button.left)
+def drag():
+    M.position=(X,Y); time.sleep(.1); M.press(Button.left)
+    for i in range(1,21): M.position=(X,Y-6*i); M.move(0,0); time.sleep(.06)
+    time.sleep(.5); print(t(),"HELD arrow still there:",w.view.arrow.current is not None,flush=True); M.release(Button.left)
+def at(ms,f): QTimer.singleShot(ms,f)
+from chess_recorder.openings import gambits
+key=next(g for g in gambits() if g.name=="Alien Gambit").key
+at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(100,500))))   # a click on the page: it must be in front afterwards
+at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
+at(9000,lambda:(log("before drag"),hand(drag)))
+at(9900,lambda:shot("a2"))
+at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
+at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
+at(31000,lambda:(log("end"),shot("a4"),w._open_gambits()))
+at(33000,lambda:(shot("a5"),w.gambit_window.close()))
+at(34000,lambda:(log("closed"),w.close()))
+app.exec()
