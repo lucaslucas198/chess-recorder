@@ -1,0 +1,192 @@
+"""Turns a stream of piece placements into a recorded game."""
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import chess
+import chess.pgn
+
+Placement = Dict[int, chess.Piece]
+
+START: Placement = chess.Board().piece_map()
+RESYNC_AFTER = 4.0  # seconds an unexplained position must stay before we trust it
+
+
+class GameTracker:
+    def __init__(self, games_dir: Path) -> None:
+        self.games_dir = games_dir
+        self.board = chess.Board()
+        self.synced = False  # True once the board matches the screen
+        self.path: Optional[Path] = None
+        self._odd: Optional[Placement] = None
+        self._odd_since = 0.0
+
+    def new_game(self, board: Optional[chess.Board] = None) -> None:
+        self.board = board or chess.Board()
+        self.path = None
+        self._odd = None
+
+    # ---------------------------------------------------------- observing
+
+    def observe(self, seen: Placement, now: float) -> Optional[str]:
+        """Take in one steady reading. Returns what changed, or None."""
+        if seen == self.board.piece_map():
+            self._odd = None
+            if not self.synced:
+                self.synced = True
+                return "synced"
+            return None
+
+        if seen == START:
+            self.new_game()
+            self.synced = True
+            return "new game"
+
+        if self.synced:
+            event = self._explain(seen)
+            if event:
+                self._odd = None
+                self.save()
+                return event
+
+        # Nothing legal explains it: the app was started mid-game, a move was
+        # missed, or the position was set up by hand.
+        if self._odd != seen:
+            self._odd, self._odd_since = seen, now
+        wait = RESYNC_AFTER if self.synced else 0.0
+        if now - self._odd_since < wait or self._piece_in_hand(seen):
+            return None
+        board = self._board_from(seen)
+        if board is None:
+            return None
+        self.new_game(board)
+        self.synced = True
+        return "resynced"
+
+    def _explain(self, seen: Placement) -> Optional[str]:
+        line = find_line(self.board, seen, 2)
+        if line:
+            for move in line:
+                self.board.push(move)
+            return "moved"
+
+        # Takeback, or a move that was corrected before it was finished.
+        trial = self.board.copy()
+        for back in range(1, 5):
+            if not trial.move_stack:
+                break
+            trial.pop()
+            if trial.piece_map() == seen:
+                self.board = trial
+                return "took back"
+            if back <= 2:
+                line = find_line(trial, seen, 1)
+                if line:
+                    trial.push(line[0])
+                    self.board = trial
+                    return "moved"
+
+        # Joined mid-game with the wrong side to move.
+        if not self.board.move_stack and self.board.fen() != chess.STARTING_FEN:
+            other = self._with_turn(not self.board.turn)
+            if other:
+                line = find_line(other, seen, 1)
+                if line:
+                    other.push(line[0])
+                    self.board = other
+                    return "moved"
+        return None
+
+    def _piece_in_hand(self, seen: Placement) -> bool:
+        """True if the only change is one missing man: it is being dragged."""
+        if not self.synced:
+            return False
+        known = self.board.piece_map()
+        return len(known) - len(seen) == 1 and all(known.get(s) == p for s, p in seen.items())
+
+    def _board_from(self, seen: Placement) -> Optional[chess.Board]:
+        board = chess.Board(None)
+        board.set_piece_map(seen)
+        board.turn = self.board.turn if self.synced else chess.WHITE
+        for color, rank in ((chess.WHITE, 0), (chess.BLACK, 7)):
+            if board.king(color) == chess.square(4, rank):
+                for file in (0, 7):
+                    corner = chess.square(file, rank)
+                    if board.piece_at(corner) == chess.Piece(chess.ROOK, color):
+                        board.castling_rights |= chess.BB_SQUARES[corner]
+        if not board.is_valid():
+            board.turn = not board.turn
+        return board if board.is_valid() else None
+
+    # ----------------------------------------------------- user corrections
+
+    def _with_turn(self, turn: chess.Color) -> Optional[chess.Board]:
+        board = self.board.copy(stack=False)
+        board.turn = turn
+        board.ep_square = None
+        return board if board.is_valid() else None
+
+    def switch_turn(self) -> bool:
+        board = self._with_turn(not self.board.turn)
+        if board is None:
+            return False
+        self.new_game(board)
+        return True
+
+    # --------------------------------------------------------------- output
+
+    def moves_text(self) -> str:
+        board = self.board.root()
+        return board.variation_san(self.board.move_stack) if self.board.move_stack else ""
+
+    def pgn(self) -> str:
+        game = chess.pgn.Game.from_board(self.board)
+        game.headers["Event"] = "Recorded from screen"
+        game.headers["Site"] = "?"
+        game.headers["Date"] = datetime.date.today().strftime("%Y.%m.%d")
+        return str(game) + "\n"
+
+    def save(self) -> Optional[Path]:
+        if not self.board.move_stack:
+            return None
+        if self.path is None:
+            self.games_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            self.path = self.games_dir / f"{stamp}.pgn"
+            suffix = 2
+            while self.path.exists():
+                self.path = self.games_dir / f"{stamp}_{suffix}.pgn"
+                suffix += 1
+        self.path.write_text(self.pgn(), encoding="utf-8")
+        return self.path
+
+
+def find_line(board: chess.Board, target: Placement, depth: int) -> Optional[List[chess.Move]]:
+    """Shortest run of legal moves, up to `depth`, that produces `target`."""
+    for limit in range(1, depth + 1):
+        line = _search(board.copy(stack=False), target, limit)
+        if line:
+            return line
+    return None
+
+
+def _search(board: chess.Board, target: Placement, depth: int) -> Optional[List[chess.Move]]:
+    current = board.piece_map()
+    changed = sum(current.get(s) != target.get(s) for s in chess.SQUARES)
+    if changed > 4 * depth:  # castling changes the most squares: four
+        return None
+    for move in board.legal_moves:
+        board.push(move)
+        if depth == 1:
+            if board.piece_map() == target:
+                board.pop()
+                return [move]
+        else:
+            rest = _search(board, target, depth - 1)
+            if rest:
+                board.pop()
+                return [move] + rest
+        board.pop()
+    return None
