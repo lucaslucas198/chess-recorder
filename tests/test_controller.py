@@ -22,6 +22,7 @@ class Site:
         self.board, self.bottom = chess.Board(fen), bottom
         self.arrow, self.shown, self.ignore_clicks, self.played = None, [], 0, []
         self.bar = self.drawn = None
+        self.results = []
 
     def grab(self):
         key = (self.board.fen(), len(self.board.move_stack), self.bottom)
@@ -48,6 +49,9 @@ class Site:
     def hide_bar(self):
         self.bar = None
 
+    def show_result(self, won, bottom):
+        self.results.append((won, bottom))
+
     def play(self, start, end, promotion, drag):
         done = Future()
         done.set_result(None)
@@ -63,7 +67,7 @@ class Site:
 class FirstMoveEngine:
     """Always likes the first move in the alphabet; White is a bit better."""
 
-    error, final, elo = "", True, None
+    error, final, elo, think_time = "", True, None, 0.8
 
     def watch(self, board):
         self.board = board.copy(stack=False)
@@ -383,3 +387,36 @@ def test_learns_from_a_recorded_game(make, tmp_path):
         site.board.push_san(san)
         clock.run(0.6)
     assert controller.detail == "Last time g4 went wrong here" and site.arrow
+
+
+@pytest.mark.parametrize("bottom, won", [(chess.WHITE, False), (chess.BLACK, True)])
+def test_the_end_of_a_game_is_shown_once(make, bottom, won):
+    site = Site(bottom)
+    controller, clock = make(site)
+    clock.run(0.5)
+    for san in ("f3", "e5", "g4", "Qh4#"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    assert site.results == [(won, bottom)]
+    assert controller.title == ("You won!" if won else "You lost")
+    clock.run(8)
+    assert len(site.results) == 1
+
+
+def test_no_party_for_a_game_that_was_already_over(make):
+    site = Site(fen="rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3")
+    make(site)[1].run(2)
+    assert not site.results
+
+
+def test_a_quick_pace_plays_sooner(make):
+    waits = []
+    for pace in (0.3, 3.0):
+        site = Site()
+        controller, clock = make(site, auto_move=True, pace=pace)
+        begin = clock.now
+        while not site.played:
+            clock.run(0.05)
+        waits.append(clock.now - begin)
+        assert controller.engine.think_time == (0.15 if pace < 1 else 0.8)
+    assert waits[0] < 0.6 and waits[1] > 1.2

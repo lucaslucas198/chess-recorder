@@ -16,11 +16,12 @@ from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QSc
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QProxyStyle, QPushButton,
-    QSlider, QStyle, QVBoxLayout, QWidget,
+    QStyle, QVBoxLayout, QWidget,
 )
 
 from . import __version__, focus, permissions, store
-from .controller import Controller, Options
+from .controller import ARROW_PART, Controller, Options
+from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
 from .history import History
@@ -32,13 +33,14 @@ from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .vision import Rect, find_board
 from .welcome import Welcome
-from .widgets import Segments, Switch
+from .widgets import Dial, Segments, Switch
 
 TICK_MS = 40
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
 FOCUS_EVERY = 0.4
 RATING_EVERY = 2.0
+FASTEST, SLOWEST = 0.3, 3.0  # seconds for one automatic move
 FULL, MATCH, FIXED = range(3)  # how strong the engine plays
 
 STYLE = """
@@ -62,6 +64,9 @@ QLineEdit { background: #282b30; border: 1px solid #393e45; border-radius: 10px;
 QSlider::groove:horizontal { height: 4px; background: #393e45; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #2578ff; border-radius: 2px; }
 QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #ffffff; }
+QDoubleSpinBox { background: #282b30; border: 1px solid #393e45; border-radius: 8px; padding: 4px 2px;
+  selection-background-color: #2578ff; }
+QDoubleSpinBox:focus { border: 1px solid #2578ff; }
 QLineEdit:focus { border: 1px solid #2578ff; }
 QPushButton { background: transparent; color: #a3abb4; border: none; border-radius: 8px;
   padding: 7px 10px; }
@@ -86,10 +91,11 @@ class ScreenView:
     """What the controller draws on the screen."""
 
     def __init__(self) -> None:
-        self.arrow, self.bar = ArrowOverlay(), EvalBar()
+        self.arrow, self.bar, self.result = ArrowOverlay(), EvalBar(), ResultEffect()
 
     def place(self, board: QRect, screen: QRect) -> None:
         self.arrow.setGeometry(board)
+        self.result.setGeometry(board)
         self.bar.place(board, screen)
 
     def show_arrow(self, start, end, gambit: bool) -> np.ndarray:
@@ -104,6 +110,13 @@ class ScreenView:
 
     def hide_bar(self) -> None:
         self.bar.clear()
+
+    def show_result(self, won: Optional[bool], bottom: chess.Color) -> None:
+        self.result.play(won, bottom)
+
+    def close(self) -> None:
+        for overlay in (self.arrow, self.bar, self.result):
+            overlay.close()
 
 
 class _BigIcons(QProxyStyle):
@@ -124,6 +137,9 @@ class Window(QWidget):
         keys = saved.get("gambits", [])
         self.plan = Plan([str(k) for k in keys] if isinstance(keys, list) else [])
         self.options = Options()  # auto-play is switched on by hand, every time
+        pace = saved.get("pace")
+        if isinstance(pace, (int, float)):
+            self.options.pace = max(FASTEST, min(SLOWEST, pace))
 
         self.capture = Capture()
         self.mouse: Optional[Mouse] = None
@@ -255,15 +271,24 @@ class Window(QWidget):
         level_row.setContentsMargins(4, 0, 4, 0)
         level_row.addWidget(QLabel("Strength"), 1)
         level_row.addWidget(self.level_text)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setRange(WEAKEST // 10, STRONGEST // 10)
-        self.slider.setPageStep(10)
-        self.slider.setValue(self.elo // 10)
-        self.slider.valueChanged.connect(self._elo_moved)
-        self._elo_settled = QTimer(self)  # not a new search for every step of the slider
-        self._elo_settled.setSingleShot(True)
-        self._elo_settled.setInterval(250)
-        self._elo_settled.timeout.connect(self._strength_changed)
+        self.level_dial = Dial(WEAKEST, STRONGEST, 10, self.elo)
+        self.level_dial.setToolTip("Drag it, or type a number and press Return.")
+        self.level_dial.moved.connect(self._elo_moved)
+        self.level_dial.settled.connect(lambda _value: self._strength_changed())
+        self.pace_dial = Dial(FASTEST, SLOWEST, 0.1, self.options.pace, " s", backwards=True)
+        self.pace_dial.setToolTip("How fast Auto-play moves, in seconds. Further right is faster.\n"
+                                  "Drag it, or type a number and press Return.")
+        self.pace_dial.moved.connect(self._pace_moved)
+        self.pace_dial.settled.connect(lambda _value: self._save_settings())
+        self.pace_row = QWidget()
+        pace = QHBoxLayout(self.pace_row)
+        pace.setContentsMargins(4, 0, 0, 0)
+        pace.setSpacing(8)
+        pace.addWidget(QLabel("Speed"))
+        pace.addWidget(self.pace_dial, 1)
+        self.pace_row.hide()
+        for dial in (self.level_dial, self.pace_dial):  # typing needs the front; then give it back
+            dial.number.editingFinished.connect(focus.give_back)
         self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
         self.select = button("Select board by hand", self._pick, "soft", opens=True)
@@ -297,9 +322,10 @@ class Window(QWidget):
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
         layout.addWidget(card)
         layout.addLayout(auto_row)
+        layout.addWidget(self.pace_row)
         layout.addLayout(level_row)
         layout.addWidget(self.level)
-        layout.addWidget(self.slider)
+        layout.addWidget(self.level_dial)
         layout.addLayout(row(self.gambits, self.pause, self.more, spacing=2))
         layout.addWidget(self.extras)
 
@@ -330,7 +356,7 @@ class Window(QWidget):
 
     def _save_settings(self) -> None:
         store.update(SETTINGS, engine=self.engine_path, gambits=self.plan.keys,
-                     strength=self.strength, elo=self.elo)
+                     strength=self.strength, elo=self.elo, pace=self.options.pace)
 
     # ------------------------------------------------------------ strength
 
@@ -340,10 +366,11 @@ class Window(QWidget):
         self._strength_changed()
         focus.give_back()
 
-    def _elo_moved(self, tens: int) -> None:
-        self.elo = tens * 10
-        self.level_text.setText(str(self.elo))
-        self._elo_settled.start()
+    def _elo_moved(self, elo: float) -> None:
+        self.elo = round(elo)
+
+    def _pace_moved(self, seconds: float) -> None:
+        self.options.pace = round(seconds, 1)
 
     def _strength_changed(self) -> None:
         self._save_settings()
@@ -352,7 +379,7 @@ class Window(QWidget):
     def _apply_strength(self) -> None:
         elo, text = None, "Full power"
         if self.strength == FIXED:
-            elo, text = self.elo, str(self.elo)
+            elo, text = self.elo, ""
         elif self.strength == MATCH and self.opponent is None:
             text = "Looking for their rating…"
         elif self.strength == MATCH:
@@ -360,7 +387,7 @@ class Window(QWidget):
             if self.opponent < WEAKEST:
                 text += f", lowest is {WEAKEST}"
         self.level_text.setText(text)
-        self.slider.setVisible(self.strength == FIXED)
+        self.level_dial.setVisible(self.strength == FIXED)
         self.controller.set_elo(elo, time.monotonic())
 
     def _look_for_rating(self, now: float) -> None:
@@ -563,6 +590,7 @@ class Window(QWidget):
             return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = focus.give_back()
+        self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
 
         def work() -> None:
             if was_in_front:
@@ -583,6 +611,7 @@ class Window(QWidget):
                                             "then switch it on again.")
             return
         self.options.auto_move = on
+        self.pace_row.setVisible(on)
         if on:
             self.controller.auto_problem = ""
             focus.give_back()
@@ -682,8 +711,7 @@ class Window(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.timer.stop()
-        self.view.arrow.close()
-        self.view.bar.close()
+        self.view.close()
         if self.gambit_window:
             self.gambit_window.close()
         if self.controller.engine:

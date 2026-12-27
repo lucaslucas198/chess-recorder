@@ -52,6 +52,7 @@ class Engine:
         self.path = path
         self.error = ""
         self.elo: Optional[int] = None  # None is full strength
+        self.think_time = THINK_TIME
         self._wake = threading.Condition()
         self._wanted: Optional[chess.Board] = None
         self._running: Optional[chess.engine.SimpleAnalysisResult] = None
@@ -127,7 +128,8 @@ class Engine:
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
         if "UCI_Elo" in process.options:
             process.configure({"UCI_LimitStrength": elo is not None, "UCI_Elo": elo or WEAKEST})
-        limit = chess.engine.Limit(time=WEAK_THINK_TIME if elo else THINK_TIME)
+        limit = chess.engine.Limit(time=min(WEAK_THINK_TIME, self.think_time) if elo
+                                    else self.think_time)
         chosen = None
         with process.analysis(board, limit) as analysis:
             with self._wake:

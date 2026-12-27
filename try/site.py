@@ -45,6 +45,7 @@ class W(QWidget):
         s.update()
     def reply(s,san):
         r=REPLY.get(san)
-        m=s.b.parse_san(r) if r else sorted(s.b.legal_moves,key=str)[0]
+        if s.b.is_game_over(): print(f"{time.time():.2f} SITE over {s.b.result()}",flush=True); return
+        m=s.b.parse_san(r) if r and s.b.ply()<14 else sorted(s.b.legal_moves,key=str)[0]
         print(f"{time.time():.2f} SITE reply {s.b.san(m)}",flush=True); s.b.push(m); s.update()
-w=W(); w.show(); w.raise_(); w.activateWindow(); app.exec()
+w=W(); w.show(); w.raise_(); w.activateWindow(); QTimer.singleShot(1500,lambda:print(f"{time.time():.2f} SITE up",flush=True)); app.exec()

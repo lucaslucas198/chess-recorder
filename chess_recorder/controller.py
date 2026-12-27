@@ -12,7 +12,7 @@ import numpy as np
 
 from . import vision
 from .ai import AiReader
-from .engine import STRONGEST, WEAKEST, Engine, describe, verdict
+from .engine import STRONGEST, THINK_TIME, WEAKEST, Engine, describe, verdict
 from .history import History, share_to_score
 from .openings import Plan, opening_name
 from .tracker import START, GameTracker
@@ -20,7 +20,8 @@ from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
 SETTLE = 0.2  # seconds for the arrow to fade out before reading again
-ARROW_BEFORE_PLAY = 0.9  # the arrow is shown at least this long before a move
+ARROW_PART = 0.4  # of the time an automatic move takes, the arrow comes first
+RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
 LOST_AFTER = 1.5
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
@@ -30,6 +31,7 @@ Cell = Tuple[int, int]
 @dataclass
 class Options:
     auto_move: bool = False
+    pace: float = 1.0  # seconds an automatic move takes, thinking included
 
 
 class View(Protocol):
@@ -38,6 +40,7 @@ class View(Protocol):
     def hide_arrow(self) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
+    def show_result(self, won: Optional[bool], bottom: chess.Color) -> None: ...  # None: draw
 
 
 class Controller:
@@ -69,6 +72,7 @@ class Controller:
         self.learned.load(templates)
         self.bottom: chess.Color = chess.WHITE
         self.title = self.detail = ""
+        self._celebrated = ""
         self.auto_problem = ""  # why auto-move switched itself off
         self.reset_view()
 
@@ -262,9 +266,21 @@ class Controller:
             result = board.result()
             white = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
             self._show_bar(white, result)
-            self._say("Game over", {1.0: "White won", 0.0: "Black won"}.get(white, "Draw"))
+            won = None if white == 0.5 else (white == 1.0) == self.bottom
+            self._say({True: "You won!", False: "You lost"}.get(won, "Draw"),
+                      "Checkmate" if board.is_checkmate() else "Game over")
+            if board.move_stack and self._celebrated != board.fen():
+                self._celebrated = board.fen()
+                self.tracker.side = self.bottom
+                self.tracker.save()
+                self.view.show_result(won, self.bottom)
+                self._quiet_until = now + RESULT_TIME  # it covers the board
+                self._previous = None
             return
         ours = board.turn == self.bottom
+        if self.engine:  # at a quick pace there is less time to think
+            self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))
+                                      if self.options.auto_move else THINK_TIME)
         step = self.plan.next(board) if ours else None
         if self.engine is None:
             self._say("Stockfish is missing", "Press the button to choose it.")
@@ -320,7 +336,7 @@ class Controller:
         if self._covered is None or move != self.move:
             self._show_arrow(move, gambit, now)
         elif (self.options.auto_move and final
-              and now - self._arrow_since >= ARROW_BEFORE_PLAY and not self.holding()):
+              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.holding()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:

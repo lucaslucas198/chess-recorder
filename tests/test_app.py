@@ -27,8 +27,7 @@ def window(tmp_path, monkeypatch):
     w = app.Window()
     yield w
     w.timer.stop()
-    w.view.arrow.close()
-    w.view.bar.close()
+    w.view.close()
     if w.gambit_window:
         w.gambit_window.close()
 
@@ -167,13 +166,30 @@ def test_the_gambit_window(window):
     assert not picker.rows
 
 
+def test_speed_can_be_dragged_and_typed(window):
+    assert window.pace_row.isHidden()
+    window.auto.setChecked(True)
+    assert not window.pace_row.isHidden() and window.pace_dial.number.text() == "1.0 s"
+    slider = window.pace_dial.slider
+    slider.setValue(slider.maximum())
+    assert window.options.pace == app.FASTEST  # right is fast
+    slider.setValue(slider.minimum())
+    assert window.options.pace == app.SLOWEST
+    box = window.pace_dial.number
+    box.lineEdit().setText("2.4 s")
+    box.interpretText()
+    assert window.options.pace == 2.4
+    window._save_settings()
+    assert app.Window().options.pace == 2.4
+
+
 def test_strength(window, run, monkeypatch):
     engine = window.controller.engine = QuietEngine()
     run(1)
     window.level._choose(app.FIXED)
-    window.slider.setValue(180)
+    window.level_dial.slider.setValue(180)
     window._strength_changed()
-    assert engine.elo == 1800 and window.level_text.text() == "1800"
+    assert engine.elo == 1800 and window.level_dial.number.text() == "1800"
 
     class Reader:
         seen = [1523, 1932, 1932, 900, 900]
