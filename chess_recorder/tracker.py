@@ -45,12 +45,14 @@ class GameTracker:
     # ---------------------------------------------------------- observing
 
     def observe(
-        self, seen: Placement, now: float, likely_turn: Optional[chess.Color] = None
+        self, seen: Placement, now: float, likely_turn: Optional[chess.Color] = None,
+        covered: bool = False,
     ) -> Optional[str]:
         """Take in one steady reading. Returns what changed, or None.
 
         A picture can't show whose turn it is. `likely_turn` is assumed when a
         game is joined in the middle; the next move corrects it if it was wrong.
+        With something `covered`, only moves that explain it all are believed.
         """
         if seen == self.board.piece_map():
             self._odd = None
@@ -79,6 +81,9 @@ class GameTracker:
             self.synced = True
             self.save()
             return "new game"
+
+        if covered:
+            return None
 
         # Nothing legal explains it: the app was started mid-game, a move was
         # missed, or the position was set up by hand.

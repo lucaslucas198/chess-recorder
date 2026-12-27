@@ -137,6 +137,9 @@ def split_cells(board: np.ndarray) -> np.ndarray:
     return grid.reshape(64, CELL, CELL, 3)
 
 
+PARITY = np.array([(i // 8 + i % 8) % 2 for i in range(64)])  # light and dark squares
+
+
 def _background(cell: np.ndarray) -> np.ndarray:
     ring = np.concatenate(
         [cell[2:5].reshape(-1, 3), cell[-5:-2].reshape(-1, 3),
@@ -341,16 +344,38 @@ def side_lean(symbols: List[str]) -> float:
 def last_mover(board: np.ndarray, symbols: List[str]) -> Optional[chess.Color]:
     """Who moved last, going by the two squares that sites highlight."""
     rings = np.array([_background(cell) for cell in split_cells(board)])
-    parity = np.array([(i // 8 + i % 8) % 2 for i in range(64)])
     lit = []
     for shade in (0, 1):
-        usual = np.median(rings[parity == shade], axis=0)
+        usual = np.median(rings[PARITY == shade], axis=0)
         off = np.abs(rings - usual).max(axis=1)
-        lit += [i for i in range(64) if parity[i] == shade and off[i] > 18]
+        lit += [i for i in range(64) if PARITY[i] == shade and off[i] > 18]
     arrived = [symbols[i] for i in lit if symbols[i] not in (EMPTY, UNKNOWN)]
     if len(lit) != 2 or len(arrived) != 1:
         return None  # no highlight, castling, or squares marked by the user
     return arrived[0].isupper()
+
+
+def shades(board: np.ndarray) -> np.ndarray:
+    """The usual colours of the two kinds of squares."""
+    rings = np.array([_background(cell) for cell in split_cells(board)])
+    return np.array([np.median(rings[PARITY == shade], axis=0) for shade in (0, 1)])
+
+
+def overlaid(board: np.ndarray, symbols: List[str], usual: Optional[np.ndarray] = None) -> bool:
+    """True if a window or menu lies over part of the board.
+
+    Under it the squares look empty, but they have one colour instead of two.
+    Squares that a site or the user marked keep their light and dark. `usual`
+    are the `shades` of the board without anything on it, if they are known.
+    """
+    usual = shades(board) if usual is None else usual
+    rings = np.array([_background(cell) for cell in split_cells(board)])
+    empty = np.array([symbol == EMPTY for symbol in symbols])
+    odd = empty & (np.abs(rings - usual[PARITY]).max(axis=1) > 20)
+    parts = [rings[odd & (PARITY == shade)] for shade in (0, 1)]
+    if min(map(len, parts)) < 2 or np.abs(usual[0] - usual[1]).max() < 25:
+        return False
+    return bool(np.abs(np.median(parts[0], axis=0) - np.median(parts[1], axis=0)).max() < 4)
 
 
 def to_placement(symbols: List[str], bottom: chess.Color) -> Optional[Dict[int, chess.Piece]]:

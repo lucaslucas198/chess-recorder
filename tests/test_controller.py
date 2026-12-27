@@ -467,7 +467,8 @@ def test_a_loss_counts_even_if_a_popup_hides_it(make):
     assert site.results == [(False, chess.BLACK)]
 
 
-@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 2, 8, 6), (0, 0, 8, 8), (0, 6, 3, 2)])
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 2, 8, 6), (0, 0, 8, 8), (0, 6, 3, 2), (0, 7, 2, 1),
+                                   (0, 0, 2, 8), (0, 0, 4, 2)])
 def test_a_popup_in_the_middle_of_a_game_is_not_the_end(make, popup):
     site = Site(fen=MATE_IN_ONE)
     controller, clock = make(site)
@@ -479,3 +480,28 @@ def test_a_popup_in_the_middle_of_a_game_is_not_the_end(make, popup):
     site.popup = None
     clock.run(2)
     assert site.arrow and not site.results
+
+
+def test_a_menu_over_the_board_does_not_take_the_pieces_away(make):
+    site = Site(fen="r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+    controller, clock = make(site)
+    clock.run(1)
+    before = controller.tracker.board.piece_map()
+    site.popup = (0, 4, 4, 3)  # over eight white pawns and a knight, not over a king
+    clock.run(4)
+    assert controller.lost and controller.tracker.board.piece_map() == before
+    site.popup = None
+    site.board.push_san("Bb5")
+    clock.run(1.5)
+    assert not controller.lost and controller.tracker.board.peek().uci() == "f1b5"
+
+
+def test_starting_with_a_menu_over_the_board(make):
+    site = Site(fen="r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+    site.popup = (0, 4, 4, 3)
+    controller, clock = make(site)
+    clock.run(3)
+    assert controller.lost and site.arrow is None
+    site.popup = None
+    clock.run(1)
+    assert controller.tracker.board.piece_map() == site.board.piece_map() and site.arrow

@@ -25,7 +25,7 @@ RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
 LOST_AFTER = 1.5
 COVERED_FOR = 0.25  # a board covered this long after a move may hide the end of the game
-ONE_MOVE = 8  # squares a move can change, with castling, highlights and a check
+ONE_MOVE = 7  # squares a move can change, with castling, highlights and a check
 STILL_THAT_MOVE = 4.0  # seconds in which a covered board still belongs to the last move
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
@@ -98,6 +98,8 @@ class Controller:
         self._quiet_until = 0.0
         self._lost_since: Optional[float] = None
         self._lost = False
+        self._overlaid = False
+        self._shades: Optional[np.ndarray] = None  # of the board with nothing on it
         self._raw: List[str] = []  # the last symbols, even if they make no sense
         self._left: Optional[Tuple[chess.Move, float, bool]] = None
         self._forget_position()
@@ -166,7 +168,12 @@ class Controller:
         if self._read_frame is None or differs(frame, self._read_frame, limit=1.5):
             self._read(frame)
 
-        if self._reading is None:
+        event = None
+        if self._reading is not None:
+            likely_turn = self.bottom if self._mover is None else not self._mover
+            event = self.tracker.observe(self._reading, now, likely_turn, self._overlaid)
+        known = event or self._reading == self.tracker.board.piece_map()
+        if self._reading is None or (self._overlaid and not known):
             self._lost_since = now if self._lost_since is None else self._lost_since
             if now - self._lost_since >= COVERED_FOR and self._ended_unseen(now):
                 return True
@@ -180,8 +187,6 @@ class Controller:
             return False
         self._lost_since, self._lost = None, False
 
-        likely_turn = self.bottom if self._mover is None else not self._mover
-        event = self.tracker.observe(self._reading, now, likely_turn)
         if event:
             self.event = event
             self._forget_position()
@@ -210,10 +215,13 @@ class Controller:
         # Selecting a piece only colours squares. A move always empties one.
         if vision.piece_left(self._read_frame, frame, self._covered):
             changed = changes(frame, self._read_frame, self._covered)
-            column, row = cell_of(self.move.from_square, self.bottom)
-            # More squares than one move can change: something was put over the board.
+            moved = all(changed[row, column] for column, row in (
+                cell_of(square, self.bottom)
+                for square in (self.move.from_square, self.move.to_square)))
+            # Anything else, or more squares than one move can change, is something
+            # that was put over the board.
             self._left = ((self.move, now, self._played_at is not None)
-                          if changed[row, column] and changed.sum() <= ONE_MOVE else None)
+                          if moved and changed.sum() <= ONE_MOVE else None)
             self._hide_arrow(now)
         else:
             self._advise(now)
@@ -225,6 +233,9 @@ class Controller:
         symbols = self._symbols(frame)
         if symbols is None:
             return
+        self._overlaid = vision.overlaid(frame, symbols, self._shades)
+        if not self._overlaid:
+            self._shades = vision.shades(frame)
         clear = self._choose_side(symbols)
         reading = vision.to_placement(symbols, self.bottom)
         if self.tracker.synced and not self._forced:
