@@ -98,6 +98,9 @@ jobs:
         run: bash try/run.sh out/black python black
         timeout-minutes: 4
       - if: always()
+        run: bash try/run.sh out/lose python lose
+        timeout-minutes: 3
+      - if: always()
         run: |
           git config user.name ci; git config user.email ci@users.noreply.github.com
           git checkout -q --orphan try-pictures; git rm -rq --cached . ; git add -f out; git commit -qm pictures; git push -qf origin try-pictures
