@@ -155,15 +155,15 @@ def test_promotion_menu_square(make):
 MIDDLE = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
 
-def test_unknown_pieces_ask_for_a_new_game(make):
+def test_unreadable_pieces_say_so_instead_of_guessing(make):
     site = Site(fen=MIDDLE)
     controller, clock = make(site)
-    controller.standard.templates = []  # as if the site used its own pieces
+    controller.ai.read_symbols = lambda frame: ["?"] * 64
     clock.run(5)
-    assert controller.title == "Open a new game" and not site.shown
+    assert controller.title == "Can't read the board" and not site.shown
 
 
-def test_standard_pieces_work_in_the_middle_of_a_game(make):
+def test_works_in_the_middle_of_a_game_without_learning(make):
     site = Site(fen=MIDDLE)
     controller, clock = make(site)
     clock.run(2)

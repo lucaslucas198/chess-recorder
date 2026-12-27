@@ -22,9 +22,10 @@ and start again. "Play the move for me" also needs Accessibility.
 ## Use
 
 1. Open a chess board. The arrow appears about a second after it is your turn.
-2. The first time on a site with its own pieces, such as Chess.com, start with a
-   **new game**. The app learns the pieces from the starting position and
-   remembers them. Lichess's default pieces work right away.
+2. Start whenever you like, also in the middle of a game. A small built-in AI
+   recognises the pieces, on your computer and without internet. If it isn't
+   sure about an unusual piece style, it says so. Open a new game once and it
+   learns that style exactly.
 3. If the board isn't found, press **Select board** and drag a square around it.
 
 **Play the move for me** makes the moves with your mouse. Move the mouse while
@@ -43,4 +44,5 @@ Engine help in games against other people breaks the rules of
 | No arrow in a full-screen app | Use a normal or maximised window. |
 | Moves don't register | Under **More**, set **Moves pieces by** to **Dragging**. |
 
-Works with flat, 2D pieces, not 3D boards. On Linux it needs X11, not Wayland.
+Works with boards seen straight from above, not tilted 3D boards or photos.
+It can't read piece styles that look the same for both colours. On Linux it needs X11, not Wayland.

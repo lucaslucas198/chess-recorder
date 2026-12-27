@@ -11,8 +11,8 @@ import cv2
 import numpy as np
 
 from . import vision
+from .ai import AiReader
 from .engine import Engine, Suggestion, describe
-from .standard import standard_reader
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
@@ -54,7 +54,7 @@ class Controller:
         self.templates = templates
         self.reader = PieceReader()
         self.reader.load(templates)
-        self.standard = standard_reader()
+        self.ai = AiReader()
         self.bottom: chess.Color = chess.WHITE
         self.suggestion: Optional[Suggestion] = None
         self.title = self.detail = ""
@@ -122,13 +122,9 @@ class Controller:
             self._lost_since = now if self._lost_since is None else self._lost_since
             self._lost = now - self._lost_since > LOST_AFTER
             if self._lost:
-                if self.reader.ready:
-                    self._say("Can't read the board",
-                              "Is something covering it? If you changed the pieces, open a new "
-                              "game so I can learn them.")
-                else:
-                    self._say("Open a new game",
-                              "I need to see the starting position once to learn your pieces.")
+                self._say("Can't read the board",
+                          "Is something covering it? If not, open a new game once so I can "
+                          "learn these pieces.")
             self._give_up_on_stuck_move(now)
             return False
         self._lost_since, self._lost = None, False
@@ -156,7 +152,7 @@ class Controller:
             return
         symbols = self.reader.read_symbols(frame) if self.reader.ready else [vision.UNKNOWN]
         if vision.UNKNOWN in symbols:
-            symbols = self.standard.read_symbols(frame)
+            symbols = self.ai.read_symbols(frame)
         if vision.UNKNOWN in symbols or symbols.count("K") != 1 or symbols.count("k") != 1:
             return  # covered, still moving, or not a board any more
         if self.options.bottom != "auto":

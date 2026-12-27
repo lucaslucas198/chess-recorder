@@ -12,7 +12,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 
 - `init/setup.py`: creates `.venv`, downloads Stockfish 19 into `engine/`
 - `chess_recorder/vision.py`: finds the board, learns and reads the pieces
-- `chess_recorder/standard.py`: the default Lichess pieces, read without learning
+- `chess_recorder/ai.py`, `pieces.onnx`: network that reads unseen piece sets
+- `training/`: how `pieces.onnx` was made (needs PyTorch; not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
 - `chess_recorder/overlay.py`: the click-through arrow and the area picker
@@ -25,7 +26,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - The arrow shows up in screenshots. While it is visible, frames are compared
   with the last clean one, ignoring the pixels it covers. It is hidden before
   the board is read or clicked.
-- Other piece sets are learned from the starting position, never shipped.
+- Seeing the starting position teaches exact templates, which win over the network.
 - Keep the window simple: the move, one switch, two buttons. The rest goes under More.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
 - Auto-move starts off every time and stops when the user moves the mouse.

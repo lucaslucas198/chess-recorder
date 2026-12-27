@@ -285,13 +285,18 @@ def cell_of(square: chess.Square, bottom: chess.Color) -> Tuple[int, int]:
     return (file, 7 - rank) if bottom == chess.WHITE else (7 - file, rank)
 
 
+# How strongly a man tends to stay on its own side of the board.
+HOMEBODY = {"p": 1, "n": 1, "b": 1, "r": 1.5, "q": 0.3, "k": 2}
+
+
 def guess_bottom(symbols: List[str]) -> chess.Color:
     """White's men usually stand lower on the screen when White is at the bottom."""
-    white = [i // 8 for i, s in enumerate(symbols) if s.isupper()]
-    black = [i // 8 for i, s in enumerate(symbols) if s.islower()]
-    if not white or not black:
-        return chess.WHITE
-    return bool(np.mean(white) >= np.mean(black))
+    lean = 0.0
+    for index, symbol in enumerate(symbols):
+        if symbol.lower() in HOMEBODY:
+            height = index // 8 - 3.5  # positive in the lower half
+            lean += HOMEBODY[symbol.lower()] * (height if symbol.isupper() else -height)
+    return lean >= 0
 
 
 def to_placement(symbols: List[str], bottom: chess.Color) -> Optional[Dict[int, chess.Piece]]:
