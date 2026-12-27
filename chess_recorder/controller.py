@@ -12,16 +12,21 @@ import numpy as np
 
 from . import vision
 from .ai import AiReader
-from .engine import STRONGEST, WEAKEST, Engine, describe, verdict
+from .engine import STRONGEST, THINK_TIME, WEAKEST, Engine, describe, verdict
+from .history import History, share_to_score
 from .openings import Plan, opening_name
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
 SETTLE = 0.2  # seconds for the arrow to fade out before reading again
-ARROW_BEFORE_PLAY = 0.9  # the arrow is shown at least this long before a move
+ARROW_PART = 0.4  # of the time an automatic move takes, the arrow comes first
+RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
 LOST_AFTER = 1.5
+COVERED_FOR = 0.25  # a board covered this long after a move may hide the end of the game
+ONE_MOVE = 7  # squares a move can change, with castling, highlights and a check
+STILL_THAT_MOVE = 4.0  # seconds in which a covered board still belongs to the last move
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
 
@@ -29,6 +34,7 @@ Cell = Tuple[int, int]
 @dataclass
 class Options:
     auto_move: bool = False
+    pace: float = 1.0  # seconds an automatic move takes, thinking included
 
 
 class View(Protocol):
@@ -37,6 +43,7 @@ class View(Protocol):
     def hide_arrow(self) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
+    def show_result(self, won: Optional[bool], bottom: chess.Color) -> None: ...  # None: draw
 
 
 class Controller:
@@ -51,10 +58,12 @@ class Controller:
         templates: Path,
         plan: Optional[Plan] = None,
         holding: Callable[[], bool] = lambda: False,
+        history: Optional[History] = None,
     ) -> None:
         self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
         self.plan = plan or Plan()
+        self.history = history
         self.holding = holding  # is the mouse button down?
         self._playing: Optional["Future[None]"] = None
         self.opening = ""
@@ -66,6 +75,7 @@ class Controller:
         self.learned.load(templates)
         self.bottom: chess.Color = chess.WHITE
         self.title = self.detail = ""
+        self._celebrated = self.result = ""
         self.auto_problem = ""  # why auto-move switched itself off
         self.reset_view()
 
@@ -88,6 +98,10 @@ class Controller:
         self._quiet_until = 0.0
         self._lost_since: Optional[float] = None
         self._lost = False
+        self._overlaid = False
+        self._shades: Optional[np.ndarray] = None  # of the board with nothing on it
+        self._raw: List[str] = []  # the last symbols, even if they make no sense
+        self._left: Optional[Tuple[chess.Move, float, bool]] = None
         self._forget_position()
 
     def _forget_position(self) -> None:
@@ -154,8 +168,15 @@ class Controller:
         if self._read_frame is None or differs(frame, self._read_frame, limit=1.5):
             self._read(frame)
 
-        if self._reading is None:
+        event = None
+        if self._reading is not None:
+            likely_turn = self.bottom if self._mover is None else not self._mover
+            event = self.tracker.observe(self._reading, now, likely_turn, self._overlaid)
+        known = event or self._reading == self.tracker.board.piece_map()
+        if self._reading is None or (self._overlaid and not known):
             self._lost_since = now if self._lost_since is None else self._lost_since
+            if now - self._lost_since >= COVERED_FOR and self._ended_unseen(now):
+                return True
             self._lost = now - self._lost_since > LOST_AFTER
             if self._lost:
                 self.view.hide_bar()
@@ -166,8 +187,6 @@ class Controller:
             return False
         self._lost_since, self._lost = None, False
 
-        likely_turn = self.bottom if self._mover is None else not self._mover
-        event = self.tracker.observe(self._reading, now, likely_turn)
         if event:
             self.event = event
             self._forget_position()
@@ -195,6 +214,14 @@ class Controller:
             return
         # Selecting a piece only colours squares. A move always empties one.
         if vision.piece_left(self._read_frame, frame, self._covered):
+            changed = changes(frame, self._read_frame, self._covered)
+            moved = all(changed[row, column] for column, row in (
+                cell_of(square, self.bottom)
+                for square in (self.move.from_square, self.move.to_square)))
+            # Anything else, or more squares than one move can change, is something
+            # that was put over the board.
+            self._left = ((self.move, now, self._played_at is not None)
+                          if moved and changed.sum() <= ONE_MOVE else None)
             self._hide_arrow(now)
         else:
             self._advise(now)
@@ -206,6 +233,9 @@ class Controller:
         symbols = self._symbols(frame)
         if symbols is None:
             return
+        self._overlaid = vision.overlaid(frame, symbols, self._shades)
+        if not self._overlaid:
+            self._shades = vision.shades(frame)
         clear = self._choose_side(symbols)
         reading = vision.to_placement(symbols, self.bottom)
         if self.tracker.synced and not self._forced:
@@ -217,12 +247,57 @@ class Controller:
         self._reading = reading
         self._mover = vision.last_mover(frame, symbols)
 
+    def _ended_unseen(self, now: float) -> bool:
+        """Sites put a window over the board when a game ends, often before the last
+        position could be read. Works out whether that is what happened."""
+        board = self.tracker.board
+        if not self.tracker.synced or board.is_game_over():
+            return False
+        endings = []
+        for move in board.legal_moves:
+            board.push(move)
+            if board.is_game_over():
+                endings.append(move)
+            board.pop()
+        found = None
+        if self._left and now - self._left[1] < STILL_THAT_MOVE:
+            # The piece with the arrow was moved. With a pawn on the last row it
+            # could just be the menu of pieces, unless the menu was clicked too.
+            move, _when, clicked = self._left
+            if move in endings and (clicked or not move.promotion):
+                found = move
+        if found is None:
+            shown = [move for move in endings if self._shows(move)]
+            found = shown[0] if len(shown) == 1 else None
+        if found is None:
+            return False
+        board.push(found)
+        self.tracker.save()
+        self.event = "moved"
+        self._forget_position()
+        self._advise(now)
+        return True
+
+    def _shows(self, move: chess.Move) -> bool:
+        """True if what can be seen of a covered board fits this move."""
+        after = self.tracker.board.copy(stack=False)
+        after.push(move)
+
+        def fits(square: int) -> bool:
+            column, row = cell_of(square, self.bottom)
+            piece = after.piece_at(square)
+            return self._raw[row * 8 + column] == (piece.symbol() if piece else ".")
+
+        return (len(self._raw) == 64 and fits(move.from_square) and fits(move.to_square)
+                and sum(map(fits, chess.SQUARES)) >= 36)
+
     def _symbols(self, frame: np.ndarray) -> Optional[List[str]]:
         symbols = None
         if self.learned.ready:
             symbols = self.learned.read_symbols(frame)
         if symbols is None or vision.UNKNOWN in symbols:
             symbols = self.ai.read_symbols(frame)
+        self._raw = symbols
         if vision.UNKNOWN not in symbols and symbols.count("K") == symbols.count("k") == 1:
             return symbols
         start_side = PieceReader.starting_side(frame)
@@ -259,9 +334,22 @@ class Controller:
             result = board.result()
             white = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
             self._show_bar(white, result)
-            self._say("Game over", {1.0: "White won", 0.0: "Black won"}.get(white, "Draw"))
+            won = None if white == 0.5 else (white == 1.0) == self.bottom
+            self.result = {True: "You won!", False: "You lost"}.get(won, "Draw")
+            self._say(self.result,
+                      "Checkmate" if board.is_checkmate() else "Game over")
+            if board.move_stack and self._celebrated != board.fen():
+                self._celebrated = board.fen()
+                self.tracker.side = self.bottom
+                self.tracker.save()
+                self.view.show_result(won, self.bottom)
+                self._quiet_until = now + RESULT_TIME  # it covers the board
+                self._previous = None
             return
         ours = board.turn == self.bottom
+        if self.engine:  # at a quick pace there is less time to think
+            self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))
+                                      if self.options.auto_move else THINK_TIME)
         step = self.plan.next(board) if ours else None
         if self.engine is None:
             self._say("Stockfish is missing", "Press the button to choose it.")
@@ -272,6 +360,8 @@ class Controller:
         analysis = self.engine.look(board)
         if analysis:
             share = self._show_bar(analysis.white_share, analysis.label)
+            self.tracker.note(self.bottom, share_to_score(analysis.white_share, analysis.label),
+                              analysis.final)
         weakened = self.engine.elo is not None
         if step:  # the gambit knows its move, no need to wait
             self._say(describe(board, step.move),
@@ -293,7 +383,12 @@ class Controller:
         if weakened and not analysis.final:
             self._say("Thinking…")  # its real choice comes at the end
             return
-        self._say(describe(board, analysis.move), verdict(share, analysis.label))
+        slip = self.history.slip(board) if self.history else None
+        if slip and slip.san != board.san(analysis.move):
+            detail = f"Last time {slip.san} went wrong here"
+        else:
+            detail = verdict(share, analysis.label)
+        self._say(describe(board, analysis.move), detail)
         self._suggest(analysis.move, analysis.final, False, now)
 
     def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float) -> None:
@@ -310,7 +405,7 @@ class Controller:
         if self._covered is None or move != self.move:
             self._show_arrow(move, gambit, now)
         elif (self.options.auto_move and final
-              and now - self._arrow_since >= ARROW_BEFORE_PLAY and not self.holding()):
+              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.holding()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:
@@ -370,15 +465,21 @@ class Controller:
         self._attempts = 0
 
 
-def differs(
+def changes(
     a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
-) -> bool:
-    """True if any square changed noticeably, ignoring `covered` pixels."""
+) -> np.ndarray:
+    """Which squares changed noticeably, by row and column, ignoring `covered` pixels."""
     difference = cv2.absdiff(a, b).max(axis=2).astype(np.float32)
     shape = (8, CELL, 8, CELL)
     if covered is None:
-        return bool((difference.reshape(shape).mean(axis=(1, 3)) > limit).any())
+        return difference.reshape(shape).mean(axis=(1, 3)) > limit
     weight = (~covered).astype(np.float32)
     total = (difference * weight).reshape(shape).sum(axis=(1, 3))
     count = weight.reshape(shape).sum(axis=(1, 3))
-    return bool((total / np.maximum(count, 1) > limit)[count > 60].any())
+    return (total / np.maximum(count, 1) > limit) & (count > 60)
+
+
+def differs(
+    a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
+) -> bool:
+    return bool(changes(a, b, covered, limit).any())

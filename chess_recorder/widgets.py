@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QSlider, QWidget,
+)
 
 
 class Switch(QAbstractButton):
@@ -115,3 +117,98 @@ class Segments(QWidget):
             painter.setPen(QColor("#ffffff" if i == self.index else "#a3abb4"))
             painter.drawText(QRectF(i * each, 0, each, self.height()),
                              Qt.AlignmentFlag.AlignCenter, name)
+
+
+class Dial(QWidget):
+    """A slider with its number beside it. Drag the one or type the other."""
+
+    moved = Signal(float)  # at every step
+    settled = Signal(float)  # once the user is done
+
+    def __init__(self, low: float, high: float, step: float, value: float, unit: str = "",
+                 backwards: bool = False) -> None:
+        super().__init__()
+        self._step, self._ends = step, round((low + high) / step) if backwards else None
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(round(low / step), round(high / step))
+        self.slider.setPageStep(max(1, round((high - low) / step / 20)))
+        self.number = QDoubleSpinBox()
+        self.number.setDecimals(0 if step >= 1 else 1)
+        self.number.setRange(low, high)
+        self.number.setSuffix(unit)
+        self.number.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.number.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
+        self.number.setKeyboardTracking(False)  # wait for Return, not for every digit
+        self.number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.number.setFixedWidth(62)
+        self.number.setGroupSeparatorShown(False)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.number)
+        self.number.setValue(value)
+        self.slider.setValue(self._notch(value))
+        self._wait = QTimer(self)
+        self._wait.setSingleShot(True)
+        self._wait.setInterval(250)
+        self._wait.timeout.connect(lambda: self.settled.emit(self.value()))
+        self.slider.valueChanged.connect(self._slid)
+        self.number.valueChanged.connect(self._typed)
+        self.number.lineEdit().returnPressed.connect(self.number.clearFocus)
+
+    def value(self) -> float:
+        return self.number.value()
+
+    def _notch(self, value: float) -> int:
+        notch = round(value / self._step)
+        return notch if self._ends is None else self._ends - notch
+
+    def _slid(self, notch: int) -> None:
+        if notch != self._notch(self.value()):  # else it only follows a typed number
+            self.number.setValue((notch if self._ends is None else self._ends - notch) * self._step)
+
+    def _typed(self, value: float) -> None:
+        self.slider.setValue(self._notch(value))
+        self.moved.emit(value)
+        self._wait.start()
+
+
+class Fold(QWidget):
+    """Holds something that slides open and shut, so the window never jumps."""
+
+    def __init__(self, inside: QWidget, is_open: bool = False) -> None:
+        super().__init__()
+        self._inside, self.is_open = inside, is_open
+        inside.setParent(self)
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(170)
+        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._motion.valueChanged.connect(lambda height: self.setFixedHeight(int(height)))
+        self._motion.finished.connect(self._rest)
+        self._rest()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._inside.sizeHint()
+
+    def _rest(self) -> None:
+        self.setFixedHeight(self.sizeHint().height() if self.is_open else 0)
+        self.setVisible(self.is_open)
+
+    def open(self, on: bool) -> None:
+        if on == self.is_open:
+            return
+        self.is_open = on
+        if not self.window().isVisible():
+            self._rest()
+            return
+        now = 0 if self.isHidden() else self.height()
+        self._motion.stop()
+        self._motion.setStartValue(now)
+        self._motion.setEndValue(self.sizeHint().height() if on else 0)
+        self.setFixedHeight(now)
+        self.show()
+        self._motion.start()
+
+    def resizeEvent(self, _event) -> None:  # noqa: N802
+        self._inside.setGeometry(0, 0, self.width(), self.sizeHint().height())

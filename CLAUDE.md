@@ -17,10 +17,15 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/gambits.py`: the window for picking gambits; `widgets.py`: switch, segments
 - `chess_recorder/rating.py`, `ratings.onnx`: reads the opponent's rating next to the board
 - `chess_recorder/focus.py`: keeps the browser in front on a Mac
+- `chess_recorder/history.py`: learns from the recorded games (`games/*.pgn` with scores)
+- `chess_recorder/store.py`: where files are kept, settings; `selftest.py`: `--self-test`
+- `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
+- `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
 - `training/`: how the `.onnx` files and `openings.json` were made (not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
 - `chess_recorder/overlay.py`: the click-through arrow, the win bar and the area picker
+- `chess_recorder/effects.py`: confetti or a falling king when a game ends on the board
 - `chess_recorder/screen.py`: capture, mouse, native/logical coordinates
 - `chess_recorder/permissions.py`: macOS Screen Recording and Accessibility checks
 - `chess_recorder/app.py`: the window; searches for a board on its own
@@ -32,8 +37,13 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   has left its square (`piece_left`) and is hidden before the board is read.
 - Never show, raise or activate a window while the user plays: on a Mac that
   takes the front from the browser. The overlays stay open and paint nothing.
+- Sites cover the board when a game ends. `vision.overlaid` spots a window over the board (its
+  squares have one colour), and `_ended_unseen` works out the last move from what is still visible.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
+  The speed row only shows while auto-play is on.
+- `Options.pace` is a whole automatic move in seconds: arrow first, then the mouse.
+  At a quick pace the engine gets half of it to think.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every
@@ -41,4 +51,10 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - Speed matters: the engine streams its answer, so the arrow shows after 0.1 s of
   thinking and is refined until 0.8 s.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
+- To publish a new download, raise `__version__` in `chess_recorder/__init__.py` and push to
+  `main`. GitHub tests on a Mac, builds both `.dmg` files and makes the release.
+- The Mac app has no paid Apple signature, so macOS forgets its permissions on every update.
+  `forget_old_version` clears the dead entries so that it asks again.
+- An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
+  they stay in this folder (`data/`, `games/`).
 - Auto-move starts off every time and stops when the user moves the mouse.

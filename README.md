@@ -1,69 +1,131 @@
-# Chess Recorder
+<p align="center"><img src="packaging/icon.png" width="120" alt=""></p>
+<h1 align="center">Chess Recorder</h1>
+<p align="center">Finds the chess board on your screen and shows your best move as an arrow, right on the board.</p>
 
-Open it next to a chess board. It finds the board by itself, asks Stockfish 19
-for your best move and draws an arrow on the board. A bar beside the board shows
-who is winning.
+<p align="center"><a href="#install-on-a-mac"><b>Install</b></a> · <a href="#use-it"><b>Use it</b></a> · <a href="#if-something-is-off"><b>Help</b></a> · <a href="https://github.com/lucaslucas198/chess-recorder/releases/latest"><b>Downloads</b></a></p>
 
 ![The arrow on a board, with the control window](docs/screenshot.png)
 
-## Start
+- **Finds the board by itself**, at the start or in the middle of a game, White or Black
+- **Stockfish 19** picks the move, at full strength or at an Elo you choose
+- **85 gambits** with pictures, offered when they fit the position
+- **Learns from your games**: how each gambit goes for you, and the moves that cost you before
+- **Auto-play** that clicks the piece, then the square, as fast as you like
+- **Confetti** when you win, and a king that falls over when you lose
+- **Win bar** beside the board, and every game saved as PGN
 
-You need Python 3.9 or newer. In this folder, run:
+## Install on a Mac
+
+Open **Terminal** (press ⌘ Space, type *Terminal*, press Return), paste this line and press Return:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/install.sh | bash
+```
+
+The app lands in Applications and opens. Everything it needs is inside, Stockfish
+included. Run the same line again to update. Needs macOS 14 or newer.
+
+On the first start the app asks for two permissions, one after the other. Your
+Mac only lets **you** switch them on:
+
+| Permission | What it is for |
+| --- | --- |
+| Screen Recording | Seeing the board. The app restarts once after this. |
+| Accessibility | Only for Auto-play. You can skip it. |
+
+After an update your Mac asks for them again.
+
+### Download it yourself
+
+1. Get the file for your Mac from [Downloads](https://github.com/lucaslucas198/chess-recorder/releases/latest):
+   **Apple-Silicon** for M1 and newer, **Intel** for older ones.
+2. Open it and drag Chess Recorder onto Applications.
+3. Open the app. Your Mac says it can't check it, because the app doesn't have
+   Apple's paid developer signature. Go to **System Settings > Privacy & Security**,
+   scroll down and press **Open Anyway**
+   ([Apple's guide](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)).
+
+The Terminal line skips step 3, because macOS only makes that check on files from
+a browser. You can read [what it does](install.sh) first; it is short.
+
+### Windows and Linux
+
+Install [Python](https://www.python.org/downloads/) 3.9 or newer, then
+[download the code](https://github.com/lucaslucas198/chess-recorder/archive/refs/heads/main.zip),
+unzip it and run this in the folder. The first start installs the rest.
 
 ```bash
 python3 run.py
 ```
 
-On Windows use `py run.py`. The first start installs everything, Stockfish
-included, so it takes a few minutes.
+On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 
-**On a Mac**, allow Screen Recording for Terminal when asked, then quit Terminal
-and start again. Auto-play also needs Accessibility.
+## Use it
 
-## Use
+1. Open a chess board. The arrow shows up when it is your turn. Your pieces are
+   the ones at the bottom.
+2. Play the move. The arrow stays until you have.
 
-1. Open a chess board, at the start or in the middle of a game. The arrow shows
-   up well under a second after it is your turn.
-2. Arrows are only for your pieces, the ones at the bottom, White or Black.
-3. The arrow stays while you pick up the piece and goes once you have moved.
-4. If the board isn't found, press **More**, then **Select board by hand**.
+**Auto-play** makes the moves with your mouse. Move the mouse to take over. Set its
+**Speed** from 3 seconds a move down to 0.3: drag the slider, or type the number and
+press Return. Very fast settings leave Stockfish less time to think.
 
-A small built-in AI recognises the pieces, on your computer and without
-internet. If it isn't sure about an unusual piece style, it says so. Open a new
-game once and it learns that style exactly.
+**Strength** is full, matched to your opponent's rating on the screen, or an Elo
+you set, with the slider or by typing it. Stockfish can't play below 1320, and its ratings are not on the same
+scale as those of chess sites.
 
-**Auto-play** clicks the piece, then the square, at a pace you can follow. Move
-the mouse while it plays to take over.
-
-**Gambits** has 26 to pick from, each played through on a small board, plus a
-search through 3,865 opening lines. Switch one on and the arrow turns orange and
-follows it for as long as your opponent goes along; after that Stockfish takes
-over. When a gambit fits what your opponent just played, a button offers it.
-"Sound", "Tricky" and "Risky" come from Stockfish's score once it is played.
+**Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
+on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit
+for as long as your opponent goes along. "Sound", "Tricky" and "Risky" come from
+Stockfish's score.
 
 ![Picking a gambit](docs/gambits.png)
 
-**Strength** is how well the engine plays: full, a rating you set, or matched to
-your opponent's rating, which it reads next to the board. Stockfish can't play
-below 1320, and its ratings are not the same scale as those of chess sites.
+**More** has your recorded game, your results so far, and two corrections.
 
-**More** has your recorded game, which is also saved in `games`.
+The app learns only from games it recorded itself. It shows your record with a
+gambit, offers the ones that go well for you first, and tells you when you are
+back in a position where a move cost you before. A game that stops early counts
+as won or lost when one side was clearly winning.
+
+The effects at the end play when the game is decided on the board, by checkmate or
+a draw. The app can't see that someone resigned or ran out of time.
+
+![The end of a won game](docs/victory.png)
 
 Engine help in games against other people breaks the rules of
 [Chess.com](https://www.chess.com/legal/fair-play) and
-[Lichess](https://lichess.org/terms-of-service).
+[Lichess](https://lichess.org/terms-of-service). Use it against bots, to
+practice, or to look at your own games.
 
 ## If something is off
 
 | Problem | What to do |
 | --- | --- |
-| Arrow for the wrong color | Can happen if you start in an endgame. Press **More**, then **Wrong color**. |
-| It thinks it's the wrong turn | Press **More**, then **Wrong turn**. The next move also corrects it. |
-| Their rating isn't found | It has to be visible above the board or beside its top half. You can always set the Elo yourself. |
-| No arrow in a full-screen app | Use a normal or maximised window. |
+| No board found | Press **Select it by hand** and drag a square around the board. |
+| "One permission" although it is switched on | Quit the app and open it again. If that doesn't help, run the install line again. |
+| "Can't read the board" | Unusual pieces. Open a new game once and it learns them. |
+| Arrow for the wrong color | Can happen if you start in an endgame. **More > Wrong color**. |
+| It thinks it's the wrong turn | **More > Wrong turn**. The next move also corrects it. |
+| Their rating isn't found | It has to be visible above the board or beside its top half. Or set the Elo yourself. |
+| No arrow in a full-screen app | Use a normal window. |
 
-Works with boards seen straight from above, not tilted 3D boards or photos.
-It can't read piece styles that look the same for both colours. On Linux it needs X11, not Wayland.
+Something else? [Open an issue](https://github.com/lucaslucas198/chess-recorder/issues/new) with a screenshot.
 
-Opening names and moves come from
-[lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (public domain, CC0).
+It works with boards seen straight from above, not tilted 3D boards or photos,
+and not with pieces that look the same for both colors.
+
+**Privacy:** everything happens on your computer. The app itself never goes
+online. Your games are in `~/Library/Application Support/Chess Recorder`.
+
+**Uninstall:** move Chess Recorder from Applications to the Trash, and that folder too.
+
+## For developers
+
+See [CLAUDE.md](CLAUDE.md) for the layout and [training](training/README.md) for
+how the networks were made. GitHub tests every change on a Mac and builds the
+downloads; a new number in `chess_recorder/__init__.py` publishes a new version.
+
+Free software under the [GNU GPL 3](LICENSE), like Stockfish and python-chess,
+which it contains ([full list](packaging/THIRD-PARTY.md)). Opening names come from
+[lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (public domain).

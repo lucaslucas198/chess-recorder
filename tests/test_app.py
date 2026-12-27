@@ -2,8 +2,10 @@
 import chess
 import pytest
 from PySide6.QtCore import QRect
+from PySide6.QtTest import QTest
 
 from chess_recorder import app, permissions
+from chess_recorder.openings import gambits
 
 from conftest import draw
 
@@ -27,8 +29,7 @@ def window(tmp_path, monkeypatch):
     w = app.Window()
     yield w
     w.timer.stop()
-    w.view.arrow.close()
-    w.view.bar.close()
+    w.view.close()
     if w.gambit_window:
         w.gambit_window.close()
 
@@ -133,8 +134,10 @@ def test_offers_the_gambits_that_fit(window, run):
     for san in ("e4", "c6"):
         window.capture.board.push_san(san)
         run(0.6)
-    assert window.offer.text() == "Play Alien Gambit" and not window.offer.isHidden()
-    window.offer.click()
+    fitting = [g.name for g in window.offered]
+    assert "Alien Gambit" in fitting and "Smith-Morra Gambit" not in fitting
+    assert window.offer.text() == f"{len(fitting)} gambits fit here" and not window.offer.isHidden()
+    window._start_gambit(window.offered[fitting.index("Alien Gambit")])
     run(0.6)
     assert window.controller.move.uci() == "d2d4" and window.offer.isHidden()
     assert "Alien Gambit" in window.detail.text()
@@ -156,9 +159,15 @@ def test_nothing_is_read_while_gambits_are_picked(window, run):
 def test_the_gambit_window(window):
     window.gambits.click()
     picker = window.gambit_window
+    room = picker.scroll.viewport().width()
+    assert all(r.minimumSizeHint().width() <= room for r in picker.rows.values())
     row = next(r for r in picker.rows.values() if r.gambit.name == "Benko Gambit")
     row.switch.click()
     assert window.plan.keys == [row.gambit.key] and picker.name.text() == "Benko Gambit"
+    picker.sides._choose(1)
+    assert picker.rows and all(r.gambit.white for r in picker.rows.values())
+    picker.sides._choose(0)
+    picker.choose(row.gambit)
     for _ in range(20):
         picker._advance()  # goes round without falling off the end
     picker._by_hand(1), picker._by_hand(-1)
@@ -167,13 +176,75 @@ def test_the_gambit_window(window):
     assert not picker.rows
 
 
+def test_the_menu_of_gambits_stays_short(window, monkeypatch):
+    texts = []
+
+    class Menu(app.QMenu):
+        def exec(self, _where):  # picks the last line, as a person would
+            texts.extend(action.text() for action in self.actions() if action.text())
+            self.actions()[-1].trigger()
+
+    monkeypatch.setattr(app, "QMenu", Menu)
+    window.offered = gambits()
+    window._take_offer()
+    assert len(texts) == app.MOST_OFFERED + 1 and texts[-1] == "See all gambits…"
+    assert window.gambit_window.isVisible() and not window.plan.keys
+
+
+def test_window_comes_back_where_it_was(window):
+    window.begin()
+    window.move(40, 50)
+    window.close()
+    again = app.Window()
+    again.begin()
+    assert (again.x(), again.y()) == (40, 50)
+    again.close()
+    app.store.update(app.SETTINGS, place=[99999, 5])  # that screen is gone
+    again = app.Window()
+    again.begin()
+    assert again.x() < 5000
+    again.close()
+
+
+def test_rows_slide_open_and_shut(window, run):
+    window.begin()
+    run(1.5)  # the card has its final size
+    short = window.height()
+    window._strength_chosen(app.FIXED)
+    QTest.qWait(400)  # animations need real time
+    assert window.height() > short + 30 and window.level_dial.isVisible()
+    window._strength_chosen(app.FULL)
+    QTest.qWait(50)
+    window._strength_chosen(app.FIXED)  # changing your mind halfway
+    window._strength_chosen(app.FULL)
+    QTest.qWait(400)
+    assert window.height() == short and window.elo_row.isHidden()
+
+
+def test_speed_can_be_dragged_and_typed(window):
+    assert window.pace_row.isHidden()
+    window.auto.setChecked(True)
+    assert not window.pace_row.isHidden() and window.pace_dial.number.text() == "1.0 s"
+    slider = window.pace_dial.slider
+    slider.setValue(slider.maximum())
+    assert window.options.pace == app.FASTEST  # right is fast
+    slider.setValue(slider.minimum())
+    assert window.options.pace == app.SLOWEST
+    box = window.pace_dial.number
+    box.lineEdit().setText("2.4 s")
+    box.interpretText()
+    assert window.options.pace == 2.4
+    window._save_settings()
+    assert app.Window().options.pace == 2.4
+
+
 def test_strength(window, run, monkeypatch):
     engine = window.controller.engine = QuietEngine()
     run(1)
     window.level._choose(app.FIXED)
-    window.slider.setValue(180)
+    window.level_dial.slider.setValue(180)
     window._strength_changed()
-    assert engine.elo == 1800 and window.level_text.text() == "1800"
+    assert engine.elo == 1800 and window.level_dial.number.text() == "1800"
 
     class Reader:
         seen = [1523, 1932, 1932, 900, 900]

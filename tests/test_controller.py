@@ -6,6 +6,7 @@ import pytest
 
 from chess_recorder.controller import Controller, Options
 from chess_recorder.engine import Analysis
+from chess_recorder.history import History
 from chess_recorder.openings import gambits
 from chess_recorder.overlay import arrow_mask
 from chess_recorder.tracker import GameTracker
@@ -21,6 +22,8 @@ class Site:
         self.board, self.bottom = chess.Board(fen), bottom
         self.arrow, self.shown, self.ignore_clicks, self.played = None, [], 0, []
         self.bar = self.drawn = None
+        self.results = []
+        self.popup = None  # columns and rows it covers: x, y, width, height
 
     def grab(self):
         key = (self.board.fen(), len(self.board.move_stack), self.bottom)
@@ -30,6 +33,9 @@ class Site:
         if self.arrow:
             covered = arrow_mask(*self.arrow)
             image[covered] = (255, 140, 20)
+        if self.popup:
+            x, y, wide, high = (int(n * 48) for n in self.popup)
+            image[y:y + high, x:x + wide] = (38, 36, 33)
         return image
 
     def show_arrow(self, start, end, gambit):
@@ -47,6 +53,9 @@ class Site:
     def hide_bar(self):
         self.bar = None
 
+    def show_result(self, won, bottom):
+        self.results.append((won, bottom))
+
     def play(self, start, end, promotion, drag):
         done = Future()
         done.set_result(None)
@@ -62,7 +71,7 @@ class Site:
 class FirstMoveEngine:
     """Always likes the first move in the alphabet; White is a bit better."""
 
-    error, final, elo = "", True, None
+    error, final, elo, think_time = "", True, None, 0.8
 
     def watch(self, board):
         self.board = board.copy(stack=False)
@@ -356,3 +365,143 @@ def test_a_weaker_engine_waits_for_its_real_choice(make):
     controller.engine.final = True
     clock.run(0.3)
     assert site.arrow
+
+
+def test_learns_from_a_recorded_game(make, tmp_path):
+    """Play a bad move, start again, and get reminded of it."""
+    site = Site()
+    controller, clock = make(site)
+    history = controller.history = History(tmp_path / "games")
+    plain = controller.engine.look
+
+    def look(board):  # everything after g4 looks bad for White
+        found = plain(board)
+        return found and found._replace(white_share=0.3 if len(site.board.move_stack) > 2 else 0.6)
+
+    controller.engine.look = look
+    clock.run(0.6)
+    for san in ("e4", "e5", "g4", "d5", "h4", "a5", "h5", "a4", "h6", "a3"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    history.refresh()
+    assert history.total().games == 1
+    site.board = chess.Board()
+    clock.run(0.6)
+    for san in ("e4", "e5"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    assert controller.detail == "Last time g4 went wrong here" and site.arrow
+
+
+@pytest.mark.parametrize("bottom, won", [(chess.WHITE, False), (chess.BLACK, True)])
+def test_the_end_of_a_game_is_shown_once(make, bottom, won):
+    site = Site(bottom)
+    controller, clock = make(site)
+    clock.run(0.5)
+    for san in ("f3", "e5", "g4", "Qh4#"):
+        site.board.push_san(san)
+        clock.run(0.6)
+    assert site.results == [(won, bottom)]
+    assert controller.title == ("You won!" if won else "You lost")
+    clock.run(8)
+    assert len(site.results) == 1
+
+
+def test_no_party_for_a_game_that_was_already_over(make):
+    site = Site(fen="rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3")
+    make(site)[1].run(2)
+    assert not site.results
+
+
+def test_a_quick_pace_plays_sooner(make):
+    waits = []
+    for pace in (0.3, 3.0):
+        site = Site()
+        controller, clock = make(site, auto_move=True, pace=pace)
+        begin = clock.now
+        while not site.played:
+            clock.run(0.05)
+        waits.append(clock.now - begin)
+        assert controller.engine.think_time == (0.15 if pace < 1 else 0.8)
+    assert waits[0] < 0.6 and waits[1] > 1.2
+
+
+MATE_IN_ONE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"  # Ra8#
+
+
+def with_mate(controller, move):
+    controller.engine.look = lambda board: (
+        Analysis(chess.Move.from_uci(move), 1.0, "M1", True) if board.turn else None)
+
+
+@pytest.mark.parametrize("auto", [True, False])
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 0, 8, 5)])  # in the middle, or over the king
+def test_a_win_counts_even_if_a_popup_hides_it(make, auto, popup):
+    site = Site(fen=MATE_IN_ONE)
+    controller, clock = make(site, auto_move=auto, pace=0.5)
+    with_mate(controller, "a1a8")
+    if auto:
+        while not site.played:
+            clock.run(0.05)
+    else:
+        clock.run(1)
+        site.board.push_uci("a1a8")
+    clock.run(0.25)
+    site.popup = popup
+    clock.run(2)
+    assert site.results == [(True, chess.WHITE)] and controller.title == "You won!"
+    assert controller.tracker.board.is_checkmate()
+
+
+def test_a_loss_counts_even_if_a_popup_hides_it(make):
+    site = Site(bottom=chess.BLACK, fen="6k1/5ppp/8/8/8/8/r4PPP/R5K1 w - - 0 1")
+    controller, clock = make(site)
+    clock.run(1)
+    site.board.push_uci("a1a2")
+    clock.run(1)
+    site.board.push_uci("g8h8")
+    clock.run(1)
+    site.board.push_uci("a2a8")
+    site.popup = (3, 2, 4, 4)  # at once
+    clock.run(2)
+    assert site.results == [(False, chess.BLACK)]
+
+
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 2, 8, 6), (0, 0, 8, 8), (0, 6, 3, 2), (0, 7, 2, 1),
+                                   (0, 0, 2, 8), (0, 0, 4, 2)])
+def test_a_popup_in_the_middle_of_a_game_is_not_the_end(make, popup):
+    site = Site(fen=MATE_IN_ONE)
+    controller, clock = make(site)
+    with_mate(controller, "a1a8")
+    clock.run(1)
+    site.popup = popup
+    clock.run(3)
+    assert not site.results and not controller.tracker.board.is_game_over()
+    site.popup = None
+    clock.run(2)
+    assert site.arrow and not site.results
+
+
+def test_a_menu_over_the_board_does_not_take_the_pieces_away(make):
+    site = Site(fen="r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+    controller, clock = make(site)
+    clock.run(1)
+    before = controller.tracker.board.piece_map()
+    site.popup = (0, 4, 4, 3)  # over eight white pawns and a knight, not over a king
+    clock.run(4)
+    assert controller.lost and controller.tracker.board.piece_map() == before
+    site.popup = None
+    site.board.push_san("Bb5")
+    clock.run(1.5)
+    assert not controller.lost and controller.tracker.board.peek().uci() == "f1b5"
+
+
+def test_starting_with_a_menu_over_the_board(make):
+    site = Site(fen="r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+    site.popup = (0, 4, 4, 3)
+    controller, clock = make(site)
+    clock.run(3)
+    assert controller.lost and site.arrow is None
+    site.popup = None
+    clock.run(1)
+    assert controller.tracker.board.piece_map() == site.board.piece_map() and site.arrow

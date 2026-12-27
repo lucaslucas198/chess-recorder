@@ -244,6 +244,7 @@ class EvalBar(_Glass):
             self._motion.setStartValue(now)
             self._motion.setEndValue(share)
             self._motion.start()
+            self.update()  # nothing moves when only the words changed
         if not self._on:
             self._on = True
             self.update()

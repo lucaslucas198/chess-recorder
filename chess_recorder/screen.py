@@ -109,18 +109,23 @@ class MouseTaken(Exception):
 
 
 class Mouse:
-    """Moves pieces at a pace you can follow: click the piece, click the square."""
+    """Moves pieces like a hand: click the piece, click the square."""
 
-    GLIDE = 0.28  # seconds to travel to a square
-    HOLD = 0.08  # how long the button stays down
-    PAUSE = 0.35  # between picking the piece and picking the square
+    HOLD = 0.04  # seconds the button stays down; less can go unnoticed by a page
 
     def __init__(self) -> None:
+        self.set_time(1.2)
         from pynput import mouse  # needs a display, so imported on first use
 
         self._button = mouse.Button.left
         self._mouse = mouse.Controller()
         self._at: Optional[Point] = None
+
+    def set_time(self, seconds: float) -> None:
+        """How long a whole move should take."""
+        spare = max(0.05, seconds - 4 * self.HOLD)
+        self._glide_time = spare * 0.36  # to travel to a square, twice
+        self._pause = spare * 0.28  # between picking the piece and picking the square
 
     def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool) -> None:
         self._at = None
@@ -135,16 +140,16 @@ class Mouse:
                 self._mouse.release(self._button)
         else:
             self._click()
-            time.sleep(self.PAUSE)
+            time.sleep(self._pause)
             self._glide(end)
             self._click()
         if promotion:
-            time.sleep(self.PAUSE + 0.15)  # the piece menu needs a moment to open
+            time.sleep(max(0.3, self._pause))  # the piece menu needs a moment to open
             self._glide(promotion)
             self._click()
 
     def _click(self) -> None:
-        time.sleep(0.05)
+        time.sleep(self.HOLD)
         self._check()
         self._mouse.press(self._button)
         time.sleep(self.HOLD)
@@ -153,7 +158,7 @@ class Mouse:
     def _glide(self, target: Point) -> None:
         self._check()
         x, y = self._mouse.position
-        steps = max(1, round(self.GLIDE / 0.012))
+        steps = max(1, round(self._glide_time / 0.012))
         for step in range(1, steps + 1):
             t = step / steps
             t = t * t * (3 - 2 * t)  # starts and stops gently

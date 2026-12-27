@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
@@ -68,23 +69,31 @@ def gambits() -> List[Gambit]:
             for g in _data()["gambits"]]
 
 
-def search(text: str, limit: int = 40) -> List[Gambit]:
-    """Every named opening matching the words, the picked gambits first."""
-    words = text.lower().split()
+@lru_cache(maxsize=8192)
+def _plain(text: str) -> str:
+    """Without capitals and accents, so that "goring" finds the Göring Gambit."""
+    apart = unicodedata.normalize("NFKD", text.lower().replace("ø", "o"))
+    return "".join(c for c in apart if not unicodedata.combining(c)).replace("’", "'")
+
+
+def search(text: str, limit: int = 40, white: Optional[bool] = None) -> List[Gambit]:
+    """Every named opening matching the words, the gambits first. `white`: only for that side."""
+    words = _plain(text).split()
+    ours = [g for g in gambits() if white in (None, g.white)]
     if not words:
-        return gambits()
+        return ours
 
     def matches(*fields: str) -> bool:
-        return all(w in " ".join(fields).lower() for w in words)
+        return all(w in _plain(" ".join(fields)) for w in words)
 
-    found = [g for g in gambits() if matches(g.name, g.against)]
+    found = [g for g in ours if matches(g.name, g.against)]
     seen = {g.key for g in found}
     others = sorted((row for row in _data()["names"] if matches(row[0])),
                     key=lambda row: (len(row[0]), len(row[1])))
     for name, moves, _epd in others:
         if len(found) >= limit:
             break
-        if moves not in seen:
+        if moves not in seen and white in (None, len(moves.split()) % 2 == 1):
             found.append(_from_line(name, moves))
     return found
 

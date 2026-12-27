@@ -53,7 +53,8 @@ def test_damaged_settings_are_ignored():
 
 
 @pytest.mark.parametrize("words, expected", [
-    ("alien", "Alien Gambit"), ("caro kann", "Alien Gambit"), ("najdorf", "Najdorf")])
+    ("alien", "Alien Gambit"), ("caro kann", "Alien Gambit"), ("najdorf", "Najdorf"),
+    ("goring", "Göring Gambit"), ("HUBSCH", "Hübsch Gambit")])
 def test_search(words, expected):
     assert any(expected in g.name for g in search(words))
 
@@ -64,3 +65,15 @@ def test_names():
     for san in ("e4", "c6"):
         board.push_san(san)
     assert opening_name(board) == "Caro-Kann Defense"
+
+
+def test_search_for_one_side():
+    for side in (True, False):
+        assert all(g.white == side for g in search("", white=side))
+        assert all(g.white == side for g in search("gambit", white=side))
+    assert len(search("", white=True)) + len(search("", white=False)) == len(gambits())
+
+
+def test_no_gambit_is_there_twice():
+    assert len({g.key for g in gambits()}) == len({g.name for g in gambits()}) == len(gambits())
+    assert all(g.score is not None and g.idea and g.against for g in gambits())

@@ -1,0 +1,73 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt pytest pytest-xdist
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: python -m pytest -q -n auto
+        env: {QT_QPA_PLATFORM: offscreen}
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, kind: Apple-Silicon}
+          - {runner: macos-15-intel, kind: Intel}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt "pyinstaller>=6.20,<7" pillow
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: bash packaging/build_mac.sh "Chess-Recorder-${{ matrix.kind }}.dmg"
+      - name: Install it the way the README says, then check it
+        run: |
+          rm -rf "$HOME/Library/Application Support/Chess Recorder"
+          CHESS_RECORDER_URL="file://$PWD" bash install.sh
+          sleep 8
+          pgrep -x "Chess Recorder"
+          pkill -x "Chess Recorder"
+          codesign --verify --deep --strict "/Applications/Chess Recorder.app"
+          "/Applications/Chess Recorder.app/Contents/MacOS/Chess Recorder" --self-test
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.kind }}", path: "*.dmg"}
+
+  # A new number in chess_recorder/__init__.py becomes a new download.
+  release:
+    needs: [test, build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {merge-multiple: true, path: files}
+      - run: |
+          tag="v$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' chess_recorder/__init__.py)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already out"; exit 0; fi
+          gh release create "$tag" files/*.dmg --target "$GITHUB_SHA" --title "Chess Recorder ${tag#v}" --notes-file packaging/release.md

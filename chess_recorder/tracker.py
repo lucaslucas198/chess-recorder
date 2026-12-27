@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import chess
+import chess.engine
 import chess.pgn
+
+from .history import SIDE
 
 Placement = Dict[int, chess.Piece]
 
@@ -20,23 +23,36 @@ class GameTracker:
         self.board = chess.Board()
         self.synced = False  # True once the board matches the screen
         self.path: Optional[Path] = None
+        self.side: Optional[chess.Color] = None  # the user's
+        self._scores: Dict[str, chess.engine.Score] = {}  # White's view, by position
         self._odd: Optional[Placement] = None
         self._odd_since = 0.0
 
     def new_game(self, board: Optional[chess.Board] = None) -> None:
         self.board = board or chess.Board()
         self.path = None
+        self._scores = {}
         self._odd = None
+
+    def note(self, side: chess.Color, score: chess.engine.Score, final: bool) -> None:
+        """Remember what the engine thinks of the position on the board."""
+        key = self.board.epd()
+        news = self.side != side or self._scores.get(key) != score
+        self.side, self._scores[key] = side, score
+        if final and news and self.path:
+            self.save()
 
     # ---------------------------------------------------------- observing
 
     def observe(
-        self, seen: Placement, now: float, likely_turn: Optional[chess.Color] = None
+        self, seen: Placement, now: float, likely_turn: Optional[chess.Color] = None,
+        covered: bool = False,
     ) -> Optional[str]:
         """Take in one steady reading. Returns what changed, or None.
 
         A picture can't show whose turn it is. `likely_turn` is assumed when a
         game is joined in the middle; the next move corrects it if it was wrong.
+        With something `covered`, only moves that explain it all are believed.
         """
         if seen == self.board.piece_map():
             self._odd = None
@@ -65,6 +81,9 @@ class GameTracker:
             self.synced = True
             self.save()
             return "new game"
+
+        if covered:
+            return None
 
         # Nothing legal explains it: the app was started mid-game, a move was
         # missed, or the position was set up by hand.
@@ -186,6 +205,17 @@ class GameTracker:
         game.headers["Event"] = "Recorded from screen"
         game.headers["Site"] = "?"
         game.headers["Date"] = datetime.date.today().strftime("%Y.%m.%d")
+        if self.side is not None:
+            game.headers[SIDE] = "White" if self.side else "Black"
+        board = game.board()
+        node: Optional[chess.pgn.GameNode] = game
+        while node is not None:
+            score = self._scores.get(board.epd())
+            if score is not None:
+                node.set_eval(chess.engine.PovScore(score, chess.WHITE))
+            node = node.next()
+            if node is not None:
+                board.push(node.move)
         return str(game) + "\n"
 
     def save(self) -> Optional[Path]:
