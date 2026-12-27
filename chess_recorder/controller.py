@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 
 from . import vision
-from .engine import Engine, Suggestion
+from .engine import Engine, Suggestion, describe
+from .standard import standard_reader
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
@@ -24,7 +25,7 @@ Cell = Tuple[int, int]
 
 @dataclass
 class Options:
-    arrow_delay: float = 3.0
+    arrow_delay: float = 0.0  # extra wait after the engine has its answer
     think_time: float = 1.0
     both_sides: bool = False
     bottom: str = "auto"  # auto, white or black
@@ -53,11 +54,15 @@ class Controller:
         self.templates = templates
         self.reader = PieceReader()
         self.reader.load(templates)
+        self.standard = standard_reader()
         self.bottom: chess.Color = chess.WHITE
         self.suggestion: Optional[Suggestion] = None
-        self.status = ""
+        self.title = self.detail = ""
         self.auto_problem = ""  # why auto-move switched itself off
         self.reset_view()
+
+    def _say(self, title: str, detail: str = "") -> None:
+        self.title, self.detail = title, detail
 
     def reset_view(self) -> None:
         """Forget everything about the picture, keep the recorded game."""
@@ -117,21 +122,25 @@ class Controller:
             self._lost_since = now if self._lost_since is None else self._lost_since
             self._lost = now - self._lost_since > LOST_AFTER
             if self._lost:
-                self.status = (
-                    "Can't read this board. Is anything covering it?" if self.reader.ready
-                    else "Open a new game once, so the starting position is on screen. "
-                         "The app learns your pieces from it."
-                )
+                if self.reader.ready:
+                    self._say("Can't read the board",
+                              "Is something covering it? If you changed the pieces, open a new "
+                              "game so I can learn them.")
+                else:
+                    self._say("Open a new game",
+                              "I need to see the starting position once to learn your pieces.")
             self._give_up_on_stuck_move(now)
             return False
         self._lost_since, self._lost = None, False
 
-        event = self.tracker.observe(self._reading, now)
+        event = self.tracker.observe(
+            self._reading, now, None if self.options.both_sides else self.bottom
+        )
         if event:
             self._forget_position(now)
         matches = self._reading == self.tracker.board.piece_map()
         if not matches:
-            self.status = "Waiting for the move to finish…"
+            self._say("Reading the board…")
             self._give_up_on_stuck_move(now)
             return bool(event)
         return self._suggest(now) or bool(event)
@@ -145,9 +154,11 @@ class Controller:
             self.bottom, self._oriented = start_side, True
             self._reading = dict(START)
             return
-        if not self.reader.ready:
-            return
-        symbols = self.reader.read_symbols(frame)
+        symbols = self.reader.read_symbols(frame) if self.reader.ready else [vision.UNKNOWN]
+        if vision.UNKNOWN in symbols:
+            symbols = self.standard.read_symbols(frame)
+        if vision.UNKNOWN in symbols or symbols.count("K") != 1 or symbols.count("k") != 1:
+            return  # covered, still moving, or not a board any more
         if self.options.bottom != "auto":
             self.bottom, self._oriented = self.options.bottom == "white", True
         elif not self._oriented:
@@ -163,21 +174,21 @@ class Controller:
     def _suggest(self, now: float) -> bool:
         board = self.tracker.board
         if board.is_game_over():
-            self.status = f"Game over: {board.result()}"
+            self._say("Game over", board.result())
             return False
         mover = "White" if board.turn else "Black"
         if not self.options.both_sides and board.turn != self.bottom:
-            self.status = f"Recording. {mover} to move."
+            self._say("Opponent's turn", "Your next move shows up here.")
             return False
         if self.engine is None:
-            self.status = f"Recording. {mover} to move. No Stockfish, so no suggestions."
+            self._say("Stockfish is missing", "Open More and choose the Stockfish program.")
             return False
         if self._engine_failed:
             return False
 
         changed = False
         if self.suggestion is None:
-            self.status = f"{mover} to move. Thinking…"
+            self._say("Thinking…")
             if self._job is None:
                 self._job = self.engine.suggest(board, self.options.think_time)
             if not self._job.done():
@@ -186,11 +197,13 @@ class Controller:
                 self.suggestion = self._job.result()
             except Exception as error:  # the engine is a separate program
                 self._engine_failed = True
-                self.status = f"Stockfish stopped working: {error}"
+                self._say("Stockfish stopped working", str(error))
                 return False
             changed = True
 
-        self.status = f"{mover} to move: {self.suggestion.san} ({self.suggestion.score})"
+        tip = self.suggestion
+        self._say(describe(board, tip.move),
+                  f"{mover + ': ' if self.options.both_sides else ''}{tip.verdict} ({tip.score})")
         if self._played_at is not None:
             if now - self._played_at < CONFIRM_WITHIN:
                 return changed

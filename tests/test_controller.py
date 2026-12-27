@@ -152,8 +152,30 @@ def test_promotion_menu_square(make):
     assert promotion == (0, 3)  # bishop, fourth in the menu
 
 
-def test_unknown_pieces_ask_for_the_starting_position(make):
-    site = Site(fen="r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+MIDDLE = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+
+
+def test_unknown_pieces_ask_for_a_new_game(make):
+    site = Site(fen=MIDDLE)
     controller, clock = make(site)
+    controller.standard.templates = []  # as if the site used its own pieces
     clock.run(5)
-    assert "starting position" in controller.status and not site.shown
+    assert controller.title == "Open a new game" and not site.shown
+
+
+def test_standard_pieces_work_in_the_middle_of_a_game(make):
+    site = Site(fen=MIDDLE)
+    controller, clock = make(site)
+    clock.run(2)
+    assert site.arrow and controller.title == "Pawn to a3"
+
+
+def test_joining_as_black_on_whites_turn_sorts_itself_out(make):
+    site = Site(chess.BLACK, fen=MIDDLE)
+    controller, clock = make(site)
+    clock.run(2)
+    assert site.arrow  # assumes it is our turn
+    site.board.push_san("Bb5")
+    clock.run(3)
+    assert controller.tracker.board.turn == chess.BLACK and site.arrow
+    assert controller.tracker.board.fen().split()[0] == site.board.fen().split()[0]

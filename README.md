@@ -1,7 +1,7 @@
 # Chess Recorder
 
-Watches a chess board on your screen, records the game, draws an arrow for the
-best move after a few seconds, and can play that move for you.
+Open it next to a chess board. It finds the board by itself, asks Stockfish 19
+for the best move and draws an arrow on the board.
 
 ![The arrow on a board, with the control window](docs/screenshot.png)
 
@@ -13,41 +13,34 @@ You need Python 3.9 or newer. In this folder, run:
 python3 run.py
 ```
 
-On Windows use `py run.py`. The first start installs the Python packages (into
-`.venv`) and Stockfish (into `engine`), so it takes a few minutes.
+On Windows use `py run.py`. The first start installs everything, Stockfish
+included, so it takes a few minutes.
 
-**Mac permissions** (System Settings > Privacy & Security). Turn them on for the
-app you start this from, usually Terminal, then start it again:
-
-- Screen Recording, to see the board
-- Accessibility, only for "Play the move for me"
+**On a Mac**, allow Screen Recording for Terminal when asked, then quit Terminal
+and start again. "Play the move for me" also needs Accessibility.
 
 ## Use
 
-1. Open a **new game**, so the starting position is on screen.
-2. Press **Find board and start**. The app learns what your pieces look like
-   and remembers them. Do this again after you change the piece set.
-3. Play. The arrow appears after the delay you set (3 seconds at first).
-4. Tick **Play the move for me** to have moves made with your mouse. Move the
-   mouse while it plays to take over; auto-move then switches itself off. It is
-   always off when the app starts.
+1. Open a chess board. The arrow appears about a second after it is your turn.
+2. The first time on a site with its own pieces, such as Chess.com, start with a
+   **new game**. The app learns the pieces from the starting position and
+   remembers them. Lichess's default pieces work right away.
+3. If the board isn't found, press **Select board** and drag a square around it.
 
-Every game is saved as a PGN file in `games`.
+**Play the move for me** makes the moves with your mouse. Move the mouse while
+it plays to take over. **More** has the recorded game and the settings. Every
+game is saved as a PGN file in `games`.
 
 Engine help in games against other people breaks the rules of
 [Chess.com](https://www.chess.com/legal/fair-play) and
-[Lichess](https://lichess.org/terms-of-service). Use this on your own boards,
-for analysis, or where the rules allow it.
+[Lichess](https://lichess.org/terms-of-service).
 
 ## If something is off
 
 | Problem | What to do |
 | --- | --- |
-| Board not found | Keep the whole board visible and uncovered, or press **Select board by hand**. |
-| "Open a new game once…" | The app has not seen your piece set yet. Show the starting position once. |
-| Started mid-game, wrong side to move | Press **Switch turn**. A picture can't show whose turn it is. |
-| Arrow missing in a full-screen app | Use a normal or maximised window. |
-| Moves don't register | Set **Move pieces by** to **Drag**. |
+| Arrow for the wrong side | Press **More**, then **Wrong turn**. The next move also corrects it. |
+| No arrow in a full-screen app | Use a normal or maximised window. |
+| Moves don't register | Under **More**, set **Moves pieces by** to **Dragging**. |
 
-Works with flat, 2D piece sets. 3D boards are not supported. On Linux it needs
-an X11 session, not Wayland.
+Works with flat, 2D pieces, not 3D boards. On Linux it needs X11, not Wayland.

@@ -30,8 +30,14 @@ class GameTracker:
 
     # ---------------------------------------------------------- observing
 
-    def observe(self, seen: Placement, now: float) -> Optional[str]:
-        """Take in one steady reading. Returns what changed, or None."""
+    def observe(
+        self, seen: Placement, now: float, likely_turn: Optional[chess.Color] = None
+    ) -> Optional[str]:
+        """Take in one steady reading. Returns what changed, or None.
+
+        A picture can't show whose turn it is. `likely_turn` is assumed when a
+        game is joined in the middle; the next move corrects it if it was wrong.
+        """
         if seen == self.board.piece_map():
             self._odd = None
             if not self.synced:
@@ -58,7 +64,7 @@ class GameTracker:
         wait = RESYNC_AFTER if self.synced else 0.0
         if now - self._odd_since < wait or self._piece_in_hand(seen):
             return None
-        board = self._board_from(seen)
+        board = self._board_from(seen, likely_turn)
         if board is None:
             return None
         self.new_game(board)
@@ -106,10 +112,15 @@ class GameTracker:
         known = self.board.piece_map()
         return len(known) - len(seen) == 1 and all(known.get(s) == p for s, p in seen.items())
 
-    def _board_from(self, seen: Placement) -> Optional[chess.Board]:
+    def _board_from(
+        self, seen: Placement, likely_turn: Optional[chess.Color]
+    ) -> Optional[chess.Board]:
         board = chess.Board(None)
         board.set_piece_map(seen)
-        board.turn = self.board.turn if self.synced else chess.WHITE
+        if likely_turn is not None:
+            board.turn = likely_turn
+        elif self.synced:
+            board.turn = self.board.turn
         for color, rank in ((chess.WHITE, 0), (chess.BLACK, 7)):
             if board.king(color) == chess.square(4, rank):
                 for file in (0, 7):

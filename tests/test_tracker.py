@@ -84,3 +84,9 @@ def test_underpromotion(tmp_path):
     t.observe(chess.Board(fen).piece_map(), 0)
     assert t.observe(after("a8=N", fen=fen).piece_map(), 1) == "moved"
     assert t.board.peek().promotion == chess.KNIGHT
+
+
+def test_likely_turn_is_used_when_joining(tmp_path):
+    t = GameTracker(tmp_path)
+    t.observe(after("e4", "e5", "Nf3").piece_map(), 0, chess.BLACK)
+    assert t.board.turn == chess.BLACK

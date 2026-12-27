@@ -3,9 +3,9 @@ import json
 
 import chess
 import pytest
+from PySide6.QtCore import QRect
 
-from chess_recorder import app
-from chess_recorder.engine import Suggestion
+from chess_recorder import app, permissions
 
 from conftest import draw
 
@@ -27,42 +27,57 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "Capture", FakeCapture)
     monkeypatch.setattr(app, "find_engine", lambda _path: None)
     w = app.Window()
-    w.move(900, 0)
     yield w
     w.timer.stop()
     w.overlay.close()
 
 
-def ticks(window, monkeypatch, start, seconds):
-    for n in range(round(seconds / 0.15)):
-        monkeypatch.setattr(app.time, "monotonic", lambda t=start + n * 0.15: t)
-        window._tick()
+@pytest.fixture
+def run(window, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(app.time, "monotonic", lambda: clock[0])
+
+    def advance(seconds):
+        for _ in range(round(seconds / 0.15)):
+            clock[0] += 0.15
+            window._tick()
+    return advance
 
 
-def test_finds_reads_and_follows_the_board(window, monkeypatch):
-    window._toggle()
-    assert window.timer.isActive() and abs(window.area.x() - 40) < 2
+def test_finds_the_board_without_a_click_and_follows_it(window, run):
+    run(1)
+    assert abs(window.area.x() - 40) < 2
     window.capture.board.push_san("e4")
-    # The starting position was never seen, so the app asks for it.
-    ticks(window, monkeypatch, 1000, 4)
-    assert "starting position" in window.status.text()
-    window.capture.board.pop()
-    ticks(window, monkeypatch, 1010, 1)
-    window.capture.board.push_san("e4")
-    ticks(window, monkeypatch, 1020, 1)
+    run(1)
     assert window.moves.toPlainText() == "1. e4"
-
     window.capture.at = (133, 210)  # the page was scrolled
     window.capture.board.push_san("c5")
-    ticks(window, monkeypatch, 1030, 6)
+    run(6)
     assert abs(window.area.x() - 133) < 2 and abs(window.area.y() - 210) < 2
     assert window.moves.toPlainText() == "1. e4 c5"
 
 
-def test_draws_a_suggestion(window):
-    window.controller.suggestion = Suggestion(chess.Move.from_uci("e2e4"), "e4", "+0.30")
-    window._refresh()
-    assert window.picture.renderer().isValid()
+def test_waits_for_a_board_to_appear_and_again_after_it_is_closed(window, run):
+    window.capture.at = (5000, 5000)
+    run(3)
+    assert window.area is None and window.title.text() == "Open a chess board"
+    window.capture.at = (40, 60)
+    run(3)
+    assert window.area is not None
+    window.capture.at = (5000, 5000)
+    run(7)
+    assert window.area is None and window.title.text() == "Open a chess board"
+
+
+def test_pause_and_resume(window, run):
+    run(1)
+    window.pause.click()
+    window.capture.board.push_san("e4")
+    run(2)
+    assert window.title.text() == "Paused" and window.moves.toPlainText() == ""
+    window.pause.click()
+    run(3)
+    assert window.moves.toPlainText() == "1. e4"
 
 
 def test_settings_are_kept_but_auto_move_is_not(window):
@@ -75,13 +90,19 @@ def test_settings_are_kept_but_auto_move_is_not(window):
     assert again.options.arrow_delay == 5 and not again.auto.isChecked()
 
 
-def test_no_board_on_screen(window):
-    window.capture.at = (5000, 5000)
-    window._toggle()
-    assert not window.timer.isActive() and "No chess board found" in window.status.text()
+def test_mac_without_permission_says_what_to_do(window, monkeypatch):
+    monkeypatch.setattr(permissions, "can_see_screen", lambda ask=False: False)
+    window._look_for_board()
+    assert "Screen Recording" in window.title.text() and not window.fix.isHidden()
+    monkeypatch.setattr(permissions, "can_use_mouse", lambda ask=False: False)
+    window.auto.setChecked(True)
+    assert not window.auto.isChecked() and not window.options.auto_move
 
 
-def test_own_window_is_left_out_of_the_search(window):
-    window.setGeometry(0, 0, 340, 700)
+def test_moves_off_the_board(window):
     window.show()
-    assert window._search() is None  # the board lies under the window
+    window.move(420, 20)
+    room = window.screen().availableGeometry()
+    board = QRect(room.right() - 390, room.top(), 390, 390)
+    window._step_aside(board, window.screen())
+    assert not window.frameGeometry().intersects(board)

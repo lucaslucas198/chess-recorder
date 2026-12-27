@@ -70,3 +70,10 @@ def test_templates_survive_a_restart(tmp_path):
     board = played(5, 25)
     assert to_placement(again.read_symbols(draw(board)), chess.WHITE) == board.piece_map()
     assert not PieceReader().load(tmp_path / "missing.npz")
+
+
+def test_picks_the_big_board_over_a_thumbnail():
+    screen = draw(played(1, 20), side=560, canvas=(1400, 800), at=(700, 100))
+    screen[50:370, 20:340] = draw(chess.Board(), side=320)
+    found = find_board(screen)
+    assert abs(found.x - 700) < 2 and abs(found.size - 560) < 3

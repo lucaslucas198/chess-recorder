@@ -54,6 +54,7 @@ def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:
     ii, jj = np.meshgrid(np.arange(7), np.arange(7))  # ii = column, jj = row
     layer = (ii + jj) % 2
     best: Tuple[int, float, float, float] = (0, 0, 0, 0)
+    best_rank = (0, 0, 0)
     for x, y, sign in corners:
         if sign < 0:
             continue
@@ -67,7 +68,10 @@ def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:
             px = np.rint(x + ii * step).astype(int)
             py = np.rint(y + jj * step).astype(int)
             hits = int(lookup[layer, py, px].sum())
-            if hits > best[0]:
+            # Among complete boards take the biggest: pages also show thumbnails.
+            rank = (min(hits, 44), round(step / 4), hits)
+            if rank > best_rank:
+                best_rank = rank
                 best = (hits, float(x), float(y), float(step))
     hits, x0, y0, step = best
     if hits < 38:
@@ -162,7 +166,8 @@ class Template(NamedTuple):
 class PieceReader:
     """Recognises pieces by silhouette and colour."""
 
-    def __init__(self) -> None:
+    def __init__(self, min_score: float = MIN_SCORE) -> None:
+        self.min_score = min_score
         self.templates: List[Template] = []
 
     @property
@@ -220,7 +225,7 @@ class PieceReader:
             score = _similarity(mask, pixels, template)
             scores[template.symbol] = max(score, scores.get(template.symbol, 0.0))
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
-        if len(ranked) > 1 and ranked[0][1] >= MIN_SCORE:
+        if len(ranked) > 1 and ranked[0][1] >= self.min_score:
             if ranked[0][1] - ranked[1][1] >= MIN_MARGIN:
                 return ranked[0][0]
             return UNKNOWN

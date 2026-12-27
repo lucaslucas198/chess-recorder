@@ -21,7 +21,8 @@ COMMON_PATHS = (
 class Suggestion(NamedTuple):
     move: chess.Move
     san: str
-    score: str  # from the point of view of the side to move
+    score: str  # this and the verdict are from the mover's point of view
+    verdict: str = ""
 
 
 def find_engine(configured: str = "") -> Optional[str]:
@@ -56,7 +57,8 @@ class Engine:
             self._quit()  # start afresh next time
             raise
         move = info["pv"][0]
-        return Suggestion(move, board.san(move), _score_text(info["score"].relative))
+        score = info["score"].relative
+        return Suggestion(move, board.san(move), _score_text(score), _verdict(score))
 
     def _launch(self) -> chess.engine.SimpleEngine:
         flags = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console
@@ -80,3 +82,30 @@ def _score_text(score: chess.engine.Score) -> str:
     if mate is not None:
         return f"mate in {abs(mate)}" if mate > 0 else f"mated in {abs(mate)}"
     return f"{score.score() / 100:+.2f}"
+
+
+def _verdict(score: chess.engine.Score) -> str:
+    mate = score.mate()
+    if mate is not None:
+        return f"Checkmate in {mate}" if mate > 0 else "Losing"
+    pawns = score.score() / 100
+    size = abs(pawns)
+    if size < 0.5:
+        return "Even game"
+    if size < 1.5:
+        return "Slightly better" if pawns > 0 else "Slightly worse"
+    if size < 4:
+        return "Better" if pawns > 0 else "Worse"
+    return "Winning" if pawns > 0 else "Losing"
+
+
+def describe(board: chess.Board, move: chess.Move) -> str:
+    """The move in plain words, such as "Knight to f3"."""
+    if board.is_castling(move):
+        return "Castle kingside" if chess.square_file(move.to_square) == 6 else "Castle queenside"
+    name = chess.piece_name(board.piece_type_at(move.from_square)).capitalize()
+    verb = "takes" if board.is_capture(move) else "to"
+    text = f"{name} {verb} {chess.square_name(move.to_square)}"
+    if move.promotion:
+        text += f", {chess.piece_name(move.promotion)}"
+    return text

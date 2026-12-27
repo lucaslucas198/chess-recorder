@@ -20,7 +20,7 @@ VENV = ROOT / ".venv"
 PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MARKER = VENV / "requirements.installed"
 ENGINE = ROOT / "engine"
-RELEASES = "https://github.com/official-stockfish/Stockfish/releases/latest/download/"
+RELEASES = "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/"
 
 
 def install_packages() -> None:
@@ -48,10 +48,10 @@ def stockfish_asset() -> str:
 
 
 def install_stockfish() -> None:
-    if shutil.which("stockfish") or ENGINE.exists():
+    if ENGINE.exists():
         return
     asset = stockfish_asset()
-    print(f"Downloading Stockfish ({asset})…", flush=True)
+    print(f"Downloading Stockfish 19 ({asset})…", flush=True)
     partial = ROOT / "engine.partial"
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir()
@@ -83,7 +83,7 @@ def main() -> None:
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"Could not download Stockfish ({error}). Recording still works. For "
               "suggestions, install it from https://stockfishchess.org/download/ and "
-              "press “Choose Stockfish…”.")
+              "choose it under More.")
 
 
 if __name__ == "__main__":
