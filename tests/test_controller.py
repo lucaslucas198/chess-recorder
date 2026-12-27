@@ -1,11 +1,9 @@
 """Runs the whole loop against a pretend chess site and a scripted engine."""
-from concurrent.futures import Future
-
 import chess
 import pytest
 
 from chess_recorder.controller import Controller, Options
-from chess_recorder.engine import Suggestion
+from chess_recorder.engine import Analysis
 from chess_recorder.overlay import arrow_mask
 from chess_recorder.tracker import GameTracker
 from chess_recorder.vision import square_at
@@ -19,25 +17,35 @@ class Site:
     def __init__(self, bottom=chess.WHITE, fen=chess.STARTING_FEN):
         self.board, self.bottom = chess.Board(fen), bottom
         self.arrow, self.shown, self.ignore_clicks, self.played = None, [], 0, []
+        self.bar = self.drawn = None
 
     def grab(self):
-        image = draw(self.board, self.bottom, side=384)
+        key = (self.board.fen(), len(self.board.move_stack), self.bottom)
+        if key != self.drawn:
+            self.drawn, self.picture = key, draw(self.board, self.bottom, side=384)
+        image = self.picture.copy()
         if self.arrow:
             covered = arrow_mask(*self.arrow)
             image[covered] = (255, 140, 20)
         return image
 
-    def show(self, start, end):
+    def show_arrow(self, start, end):
         self.arrow = (start, end)
         self.shown.append(self.arrow)
         return arrow_mask(start, end)
 
-    def hide(self):
+    def hide_arrow(self):
         self.arrow = None
+
+    def show_bar(self, share, label, bottom):
+        self.bar = (round(share, 2), label, bottom)
+
+    def hide_bar(self):
+        self.bar = None
 
     def play(self, start, end, promotion, drag):
         assert self.arrow is None, "the arrow must be gone before clicking"
-        self.played.append((start, end, promotion))
+        self.played.append((start, end, promotion, drag))
         if self.ignore_clicks:
             self.ignore_clicks -= 1
             return
@@ -46,11 +54,18 @@ class Site:
 
 
 class FirstMoveEngine:
-    def suggest(self, board, seconds):
-        future = Future()
+    """Always likes the first move in the alphabet; White is a bit better."""
+
+    error, final = "", True
+
+    def watch(self, board):
+        self.board = board.copy(stack=False)
+
+    def look(self, board):
+        if self.board.fen() != board.fen():
+            return None
         move = sorted(board.legal_moves, key=lambda m: (not m.promotion, m.uci()))[0]
-        future.set_result(Suggestion(move, board.san(move), "+0.00"))
-        return future
+        return Analysis(move, 0.6, "1.1", self.final)
 
 
 class Clock:
@@ -58,8 +73,8 @@ class Clock:
         self.now, self.controller = 100.0, controller
 
     def run(self, seconds):
-        for _ in range(round(seconds / 0.15)):
-            self.now += 0.15
+        for _ in range(round(seconds / 0.05)):
+            self.now += 0.05
             self.controller.tick(self.now)
 
 
@@ -73,28 +88,96 @@ def make(tmp_path):
     return build
 
 
-def test_arrow_waits_then_follows_the_game(make):
+def test_arrow_is_quick_and_follows_the_game(make):
     site = Site()
-    controller, clock = make(site, arrow_delay=3)
-    clock.run(2.4)
-    assert site.arrow is None
-    clock.run(1.5)
+    controller, clock = make(site)
+    clock.run(0.3)
     assert site.arrow == ((0, 6), (0, 5))  # a2a3
     clock.run(3)
     assert len(site.shown) == 1  # steady, no flicker
-    site.board.push_san("a3")  # hidden mostly under the arrow
-    clock.run(1.5)
+    site.board.push_san("a3")  # mostly under the arrow
+    clock.run(0.5)
     assert site.arrow is None and controller.tracker.moves_text() == "1. a3"
-    clock.run(5)
-    assert site.arrow is None  # Black is not ours
+    clock.run(3)
+    assert site.arrow is None and controller.title == "Their turn"
     site.board.push_san("e5")
-    clock.run(5)
+    clock.run(0.5)
     assert site.arrow and controller.tracker.moves_text() == "1. a3 e5"
+
+
+def test_a_better_move_replaces_the_arrow(make):
+    site = Site()
+    controller, clock = make(site)
+    clock.run(0.5)
+    better = Analysis(chess.Move.from_uci("g1f3"), 0.6, "1.1", True)
+    controller.engine.look = lambda _board: better
+    clock.run(1)
+    assert site.shown == [((0, 6), (0, 5)), ((6, 7), (5, 5))]
+
+
+def test_new_game_as_black_after_one_as_white(make):
+    """White opened before the starting position was ever seen."""
+    site = Site()
+    controller, clock = make(site)
+    clock.run(0.5)
+    for san in ("e4", "e5", "Nf3", "Nc6"):
+        site.board.push_san(san)
+        clock.run(0.5)
+    site.board, site.bottom, site.shown = chess.Board(), chess.BLACK, []
+    site.board.push_san("d4")
+    clock.run(0.6)
+    assert controller.bottom == chess.BLACK
+    assert controller.tracker.moves_text() == "1. d4"
+    assert site.shown == [((7, 6), (7, 4))]  # a7a5, a black pawn from the bottom
+
+
+@pytest.mark.parametrize("bottom", [chess.WHITE, chess.BLACK])
+def test_only_ever_shows_the_bottom_side(make, bottom):
+    site = Site(bottom, fen="r2q1rk1/ppp2ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPP2PPP/R2Q1RK1 w - - 0 9")
+    controller, clock = make(site)
+    for uci in ("d1d2", "d8d7", "a1d1", "a8d8", "h2h3", "h7h6"):
+        site.board.push_uci(uci)
+        clock.run(0.6)
+        for start, _end in site.shown:
+            man = site.board.piece_at(square_at(start[1] * 8 + start[0], bottom))
+            assert man is None or man.color == bottom
+        assert (site.arrow is not None) == (site.board.turn == bottom)
+        site.shown.clear()
+
+
+def test_wrong_colour_button(make):
+    site = Site(chess.BLACK, fen="8/P6P/6R1/8/2p2k2/3p4/3K4/3B4 b - - 0 49")
+    controller, clock = make(site)
+    clock.run(0.5)
+    before = controller.bottom
+    controller.swap_side(clock.now)
+    clock.run(1)
+    assert controller.bottom != before and controller.tracker.synced
+
+
+def test_a_wrong_guess_in_an_endgame_corrects_itself(make):
+    site = Site(chess.BLACK, fen="8/P6P/6R1/8/2p2k2/3p4/3K4/3B4 w - - 0 49")
+    controller, clock = make(site)
+    clock.run(0.5)
+    controller.reset_view()  # as if the guess had been wrong
+    controller.bottom, controller._oriented = chess.WHITE, True
+    controller.tracker.synced = False
+    clock.run(0.5)
+    assert controller.bottom == chess.WHITE
+    site.board.push_uci("a7a8q")
+    clock.run(0.6)
+    assert controller.bottom == chess.BLACK
+
+
+def test_the_bar_shows_our_side(make):
+    site = Site(chess.BLACK)
+    make(site)[1].run(1)
+    assert site.bar == (0.4, "1.1", chess.BLACK)
 
 
 def test_black_at_the_bottom(make):
     site = Site(chess.BLACK)
-    controller, clock = make(site, arrow_delay=0)
+    controller, clock = make(site)
     clock.run(2)
     assert site.arrow is None and controller.bottom == chess.BLACK
     site.board.push_san("e4")
@@ -104,7 +187,7 @@ def test_black_at_the_bottom(make):
 
 def test_auto_move_plays_only_our_side(make):
     site = Site()
-    controller, clock = make(site, arrow_delay=1, auto_move=True)
+    controller, clock = make(site, auto_move=True)
     clock.run(5)
     assert [m.uci() for m in site.board.move_stack] == ["a2a3"]
     clock.run(8)
@@ -117,21 +200,22 @@ def test_auto_move_plays_only_our_side(make):
 def test_auto_move_retries_once_then_stops(make):
     site = Site()
     site.ignore_clicks = 1  # the first click only focuses the browser
-    controller, clock = make(site, arrow_delay=0, auto_move=True)
+    controller, clock = make(site, auto_move=True)
     clock.run(8)
     assert len(site.played) == 2 and len(site.board.move_stack) == 1
+    assert [drag for *_, drag in site.played] == [False, True]
 
     site = Site()
     site.ignore_clicks = 99
-    controller, clock = make(site, arrow_delay=0, auto_move=True)
+    controller, clock = make(site, auto_move=True)
     clock.run(20)
     assert len(site.played) == 2
-    assert not controller.options.auto_move and "Auto-move is off" in controller.auto_problem
+    assert not controller.options.auto_move and "Auto-play is off" in controller.auto_problem
 
 
 def test_flipping_the_board_keeps_the_game(make):
     site = Site()
-    controller, clock = make(site, arrow_delay=99)
+    controller, clock = make(site)
     clock.run(1)
     for san in ("e4", "e5", "Nf3"):
         site.board.push_san(san)
@@ -145,9 +229,9 @@ def test_flipping_the_board_keeps_the_game(make):
 def test_promotion_menu_square(make):
     make(Site())[1].run(1)  # learn the pieces first
     site = Site(fen="8/P6k/8/8/8/8/8/K7 w - - 0 1")
-    controller, clock = make(site, arrow_delay=0, auto_move=True)
+    controller, clock = make(site, auto_move=True)
     clock.run(3)
-    start, end, promotion = site.played[0]
+    start, end, promotion, _drag = site.played[0]
     assert (start, end) == ((0, 1), (0, 0))
     assert promotion == (0, 3)  # bishop, fourth in the menu
 

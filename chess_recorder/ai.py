@@ -24,14 +24,23 @@ MIN_SURE_BY_RULES = 0.2  # enough where the rules struck out the first choice
 class AiReader:
     def __init__(self, model: Path = MODEL) -> None:
         self._net = cv2.dnn.readNetFromONNX(str(model))
+        self._cells = np.zeros((64, 1, 1, 3), np.uint8)
+        self._table = np.zeros((64, len(LABELS)))
 
     def probabilities(self, board: np.ndarray) -> np.ndarray:
         """64 x 13 table: how likely each label is on each square."""
-        cells = split_cells(board).astype(np.float32).transpose(0, 3, 1, 2) / 255
-        self._net.setInput(cells)
-        scores = self._net.forward()
-        scores = np.exp(scores - scores.max(axis=1, keepdims=True))
-        return scores / scores.sum(axis=1, keepdims=True)
+        cells = split_cells(board)
+        if cells.shape != self._cells.shape:
+            fresh = np.arange(64)
+        else:  # a move changes a few squares, so only look at those again
+            fresh = np.flatnonzero((cells != self._cells).any(axis=(1, 2, 3)))
+        if len(fresh):
+            self._net.setInput(cells[fresh].astype(np.float32).transpose(0, 3, 1, 2) / 255)
+            scores = self._net.forward()
+            scores = np.exp(scores - scores.max(axis=1, keepdims=True))
+            self._table[fresh] = scores / scores.sum(axis=1, keepdims=True)
+            self._cells = cells.copy()
+        return self._table.copy()
 
     def read_symbols(self, board: np.ndarray) -> List[str]:
         """One symbol per square, or UNKNOWN where it can't be sure."""

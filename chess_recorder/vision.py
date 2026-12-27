@@ -137,14 +137,17 @@ def split_cells(board: np.ndarray) -> np.ndarray:
     return grid.reshape(64, CELL, CELL, 3)
 
 
-def silhouette(cell: np.ndarray) -> np.ndarray:
-    """Filled mask of whatever stands on the square, 0/1."""
+def _background(cell: np.ndarray) -> np.ndarray:
     ring = np.concatenate(
         [cell[2:5].reshape(-1, 3), cell[-5:-2].reshape(-1, 3),
          cell[:, 2:5].reshape(-1, 3), cell[:, -5:-2].reshape(-1, 3)]
     )
-    background = np.median(ring, axis=0)
-    diff = np.abs(cell.astype(np.int16) - background).max(axis=2)
+    return np.median(ring, axis=0)
+
+
+def silhouette(cell: np.ndarray) -> np.ndarray:
+    """Filled mask of whatever stands on the square, 0/1."""
+    diff = np.abs(cell.astype(np.int16) - _background(cell)).max(axis=2)
     mask = (diff > FOREGROUND_DIFF).astype(np.uint8)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     filled = np.zeros_like(mask)
@@ -289,14 +292,35 @@ def cell_of(square: chess.Square, bottom: chess.Color) -> Tuple[int, int]:
 HOMEBODY = {"p": 1, "n": 1, "b": 1, "r": 1.5, "q": 0.3, "k": 2}
 
 
-def guess_bottom(symbols: List[str]) -> chess.Color:
-    """White's men usually stand lower on the screen when White is at the bottom."""
-    lean = 0.0
+def side_lean(symbols: List[str]) -> float:
+    """Above 0 if White seems to be at the bottom, below 0 for Black.
+
+    The average height, in rows, at which men stand on their own side. It stays
+    beyond 1 either way until well into the endgame.
+    """
+    lean = weight = 0.0
     for index, symbol in enumerate(symbols):
         if symbol.lower() in HOMEBODY:
             height = index // 8 - 3.5  # positive in the lower half
-            lean += HOMEBODY[symbol.lower()] * (height if symbol.isupper() else -height)
-    return lean >= 0
+            strength = HOMEBODY[symbol.lower()]
+            lean += strength * (height if symbol.isupper() else -height)
+            weight += strength
+    return lean / weight if weight else 0.0
+
+
+def last_mover(board: np.ndarray, symbols: List[str]) -> Optional[chess.Color]:
+    """Who moved last, going by the two squares that sites highlight."""
+    rings = np.array([_background(cell) for cell in split_cells(board)])
+    parity = np.array([(i // 8 + i % 8) % 2 for i in range(64)])
+    lit = []
+    for shade in (0, 1):
+        usual = np.median(rings[parity == shade], axis=0)
+        off = np.abs(rings - usual).max(axis=1)
+        lit += [i for i in range(64) if parity[i] == shade and off[i] > 18]
+    arrived = [symbols[i] for i in lit if symbols[i] not in (EMPTY, UNKNOWN)]
+    if len(lit) != 2 or len(arrived) != 1:
+        return None  # no highlight, castling, or squares marked by the user
+    return arrived[0].isupper()
 
 
 def to_placement(symbols: List[str], bottom: chess.Color) -> Optional[Dict[int, chess.Piece]]:

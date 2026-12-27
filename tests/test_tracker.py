@@ -90,3 +90,11 @@ def test_likely_turn_is_used_when_joining(tmp_path):
     t = GameTracker(tmp_path)
     t.observe(after("e4", "e5", "Nf3").piece_map(), 0, chess.BLACK)
     assert t.board.turn == chess.BLACK
+
+
+def test_new_game_that_is_already_one_move_old(tracker):
+    line = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]
+    for n in range(1, 7):
+        tracker.observe(after(*line[:n]).piece_map(), n)
+    assert tracker.observe(after("d4").piece_map(), 9) == "new game"
+    assert tracker.moves_text() == "1. d4" and len(list(tracker.games_dir.iterdir())) == 2

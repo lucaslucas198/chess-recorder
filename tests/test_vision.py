@@ -4,7 +4,7 @@ import chess
 import numpy as np
 import pytest
 
-from chess_recorder.vision import PieceReader, find_board, guess_bottom, to_placement
+from chess_recorder.vision import PieceReader, find_board, last_mover, side_lean, to_placement
 
 from conftest import THEMES, draw
 
@@ -55,11 +55,21 @@ def test_other_positions_are_not_taken_for_the_start():
     assert PieceReader.starting_side(draw(board)) is None
 
 
-def test_orientation_guess():
+@pytest.mark.parametrize("bottom", [chess.WHITE, chess.BLACK])
+def test_side_and_last_mover(bottom):
     reader = PieceReader()
-    reader.learn(draw(chess.Board(), chess.BLACK), chess.BLACK)
-    assert guess_bottom(reader.read_symbols(draw(played(3, 20), chess.BLACK))) == chess.BLACK
-    assert guess_bottom(reader.read_symbols(draw(played(3, 20), chess.WHITE))) == chess.WHITE
+    reader.learn(draw(chess.Board(), bottom), bottom)
+    seen = set()
+    for seed in range(14):
+        board = played(seed, 6 + seed)
+        image = draw(board, bottom)
+        symbols = reader.read_symbols(image)
+        assert (side_lean(symbols) > 1) == (bottom == chess.WHITE)
+        mover = last_mover(image, symbols)
+        assert mover in (None, not board.turn)
+        seen.add(mover)
+        assert last_mover(draw(board, bottom, highlight=False), symbols) is None
+    assert {chess.WHITE, chess.BLACK} <= seen
 
 
 def test_templates_survive_a_restart(tmp_path):

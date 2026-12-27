@@ -11,7 +11,7 @@ import chess.pgn
 Placement = Dict[int, chess.Piece]
 
 START: Placement = chess.Board().piece_map()
-RESYNC_AFTER = 4.0  # seconds an unexplained position must stay before we trust it
+RESYNC_AFTER = 1.5  # seconds an unexplained position must stay before we trust it
 
 
 class GameTracker:
@@ -56,6 +56,15 @@ class GameTracker:
                 self._odd = None
                 self.save()
                 return event
+
+        opening = find_line(chess.Board(), seen, 2)
+        if opening:  # a new game whose first moves were quick
+            self.new_game()
+            for move in opening:
+                self.board.push(move)
+            self.synced = True
+            self.save()
+            return "new game"
 
         # Nothing legal explains it: the app was started mid-game, a move was
         # missed, or the position was set up by hand.
@@ -130,6 +139,26 @@ class GameTracker:
         if not board.is_valid():
             board.turn = not board.turn
         return board if board.is_valid() else None
+
+    def fits_turned(self, seen: Placement) -> bool:
+        """True if a reading only makes sense with the board the other way up.
+
+        `seen` was read upside down, as was the whole game so far. A pawn move
+        gives that away: pawns would be walking backwards.
+        """
+        if not self.synced or seen == self.board.piece_map():
+            return False
+        for board in (self.board, self._with_turn(not self.board.turn)):
+            if board and find_line(board, seen, 2):
+                return False
+        upright = {63 - square: piece for square, piece in seen.items()}
+        for turn in (chess.WHITE, chess.BLACK):
+            board = chess.Board(None)
+            board.set_piece_map({63 - s: p for s, p in self.board.piece_map().items()})
+            board.turn = turn
+            if find_line(board, upright, 1):
+                return True
+        return False
 
     # ----------------------------------------------------- user corrections
 

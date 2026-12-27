@@ -1,10 +1,9 @@
 """The watch -> record -> suggest -> play loop, free of any window code."""
 from __future__ import annotations
 
-from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, Optional, Protocol, Tuple
+from typing import Callable, Dict, List, Optional, Protocol, Tuple
 
 import chess
 import cv2
@@ -12,51 +11,50 @@ import numpy as np
 
 from . import vision
 from .ai import AiReader
-from .engine import Engine, Suggestion, describe
+from .engine import Engine, describe, verdict
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
-SETTLE = 0.2  # seconds for the arrow to leave the screen before reading again
-ARROW_BEFORE_PLAY = 0.7  # the arrow is shown this long before an automatic move
-CONFIRM_WITHIN = 3.0  # an automatic move must appear on the board by then
-LOST_AFTER = 2.5
+STEADY_FOR = 0.06  # seconds without movement before the board is read
+SETTLE = 0.08  # seconds for the arrow to leave the screen before reading again
+ARROW_BEFORE_PLAY = 0.35  # the arrow is shown at least this long before a move
+CONFIRM_WITHIN = 2.0  # an automatic move must appear on the board by then
+LOST_AFTER = 1.5
+CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
 
 
 @dataclass
 class Options:
-    arrow_delay: float = 0.0  # extra wait after the engine has its answer
-    think_time: float = 1.0
-    both_sides: bool = False
-    bottom: str = "auto"  # auto, white or black
     auto_move: bool = False
-    drag: bool = False
 
 
-class Arrow(Protocol):
-    def show(self, start: Cell, end: Cell) -> np.ndarray: ...  # returns covered pixels
-    def hide(self) -> None: ...
+class View(Protocol):
+    def show_arrow(self, start: Cell, end: Cell) -> np.ndarray: ...  # returns covered pixels
+    def hide_arrow(self) -> None: ...
+    def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
+    def hide_bar(self) -> None: ...
 
 
 class Controller:
     def __init__(
         self,
         grab: Callable[[], np.ndarray],
-        arrow: Arrow,
+        view: View,
         play: Callable[[Cell, Cell, Optional[Cell], bool], None],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
         templates: Path,
     ) -> None:
-        self.grab, self.arrow, self.play = grab, arrow, play
+        self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
-        self.templates = templates
-        self.reader = PieceReader()
-        self.reader.load(templates)
         self.ai = AiReader()
+        # Exact templates, learned only for piece styles the network misreads.
+        self.templates = templates
+        self.learned = PieceReader()
+        self.learned.load(templates)
         self.bottom: chess.Color = chess.WHITE
-        self.suggestion: Optional[Suggestion] = None
         self.title = self.detail = ""
         self.auto_problem = ""  # why auto-move switched itself off
         self.reset_view()
@@ -66,40 +64,54 @@ class Controller:
 
     def reset_view(self) -> None:
         """Forget everything about the picture, keep the recorded game."""
-        self.arrow.hide()
+        self.view.hide_arrow()
+        self.view.hide_bar()
         self._covered: Optional[np.ndarray] = None  # set while the arrow shows
         self._arrow_since = 0.0
         self._previous: Optional[np.ndarray] = None
+        self._still_since = 0.0
         self._read_frame: Optional[np.ndarray] = None
         self._reading: Optional[Dict[int, chess.Piece]] = None
+        self._mover: Optional[chess.Color] = None  # who moved last, if it shows
         self._oriented = False
+        self._forced = False  # the user said which side they are
         self._quiet_until = 0.0
         self._lost_since: Optional[float] = None
         self._lost = False
-        self._forget_position(0.0)
+        self._forget_position()
 
-    def _forget_position(self, now: float) -> None:
-        self.suggestion = None
-        self._job: Optional["Future[Suggestion]"] = None
-        self._position_since = now
+    def _forget_position(self) -> None:
+        self.move: Optional[chess.Move] = None  # the move the arrow shows
+        self._watched = ""
         self._played_at: Optional[float] = None
         self._attempts = 0
-        self._engine_failed = False
-
-    def position_edited(self, now: float) -> None:
-        """The user corrected the game by hand."""
-        self._hide_arrow(now)
-        self._forget_position(now)
 
     @property
     def lost(self) -> bool:
         """True once the board has been unreadable for a while."""
         return self._lost
 
+    # -------------------------------------------------- corrections by hand
+
+    def swap_side(self, now: float) -> None:
+        self._hide_arrow(now)
+        self.bottom, self._forced = not self.bottom, True
+        self._start_over()
+
+    def swap_turn(self, now: float) -> None:
+        if self.tracker.switch_turn():
+            self._hide_arrow(now)
+            self._forget_position()
+
+    def _start_over(self) -> None:
+        self.tracker.synced = False
+        self._read_frame = None
+        self._forget_position()
+
     # --------------------------------------------------------------- loop
 
     def tick(self, now: float) -> bool:
-        """Advance once. True if the recorded game or suggestion changed."""
+        """Advance once. True if the recorded game changed."""
         if now < self._quiet_until:
             return False
         frame = cv2.resize(self.grab(), (CELL * 8, CELL * 8), interpolation=cv2.INTER_AREA)
@@ -107,13 +119,15 @@ class Controller:
         if self._covered is not None:
             if differs(frame, self._read_frame, self._covered):
                 self._hide_arrow(now)
-            elif self.options.auto_move and now - self._arrow_since >= ARROW_BEFORE_PLAY:
-                self._play(now)
+            else:
+                self._advise(now)
             return False
 
-        steady = self._previous is not None and not differs(frame, self._previous)
+        if self._previous is None or differs(frame, self._previous):
+            self._previous, self._still_since = frame, now
+            return False
         self._previous = frame
-        if not steady:
+        if now - self._still_since < STEADY_FOR:
             return False
         if self._read_frame is None or differs(frame, self._read_frame, limit=1.5):
             self._read(frame)
@@ -122,6 +136,7 @@ class Controller:
             self._lost_since = now if self._lost_since is None else self._lost_since
             self._lost = now - self._lost_since > LOST_AFTER
             if self._lost:
+                self.view.hide_bar()
                 self._say("Can't read the board",
                           "Is something covering it? If not, open a new game once so I can "
                           "learn these pieces.")
@@ -129,94 +144,123 @@ class Controller:
             return False
         self._lost_since, self._lost = None, False
 
-        event = self.tracker.observe(
-            self._reading, now, None if self.options.both_sides else self.bottom
-        )
+        likely_turn = self.bottom if self._mover is None else not self._mover
+        event = self.tracker.observe(self._reading, now, likely_turn)
         if event:
-            self._forget_position(now)
-        matches = self._reading == self.tracker.board.piece_map()
-        if not matches:
-            self._say("Reading the board…")
+            self._forget_position()
+        if self._reading == self.tracker.board.piece_map():
+            self._advise(now)
+        else:
             self._give_up_on_stuck_move(now)
-            return bool(event)
-        return self._suggest(now) or bool(event)
+        return bool(event)
+
+    # ------------------------------------------------------------- reading
 
     def _read(self, frame: np.ndarray) -> None:
-        self._read_frame, self._reading = frame, None
-        start_side = PieceReader.starting_side(frame)
-        if start_side is not None:
-            self.reader.learn(frame, start_side)
-            self.reader.save(self.templates)
-            self.bottom, self._oriented = start_side, True
-            self._reading = dict(START)
+        self._read_frame, self._reading, self._mover = frame, None, None
+        symbols = self._symbols(frame)
+        if symbols is None:
             return
-        symbols = self.reader.read_symbols(frame) if self.reader.ready else [vision.UNKNOWN]
-        if vision.UNKNOWN in symbols:
+        clear = self._choose_side(symbols)
+        reading = vision.to_placement(symbols, self.bottom)
+        if self.tracker.synced and not self._forced:
+            turned = {63 - square: piece for square, piece in reading.items()}
+            flipped = turned == self.tracker.board.piece_map()  # the board was turned round
+            if flipped or (not clear and self.tracker.fits_turned(reading)):
+                self.bottom, reading = not self.bottom, turned
+                self.tracker.synced = flipped
+        self._reading = reading
+        self._mover = vision.last_mover(frame, symbols)
+
+    def _symbols(self, frame: np.ndarray) -> Optional[List[str]]:
+        symbols = None
+        if self.learned.ready:
+            symbols = self.learned.read_symbols(frame)
+        if symbols is None or vision.UNKNOWN in symbols:
             symbols = self.ai.read_symbols(frame)
-        if vision.UNKNOWN in symbols or symbols.count("K") != 1 or symbols.count("k") != 1:
-            return  # covered, still moving, or not a board any more
-        if self.options.bottom != "auto":
-            self.bottom, self._oriented = self.options.bottom == "white", True
-        elif not self._oriented:
-            self.bottom, self._oriented = vision.guess_bottom(symbols), True
-        self._reading = vision.to_placement(symbols, self.bottom)
-        if self._reading is not None and self.options.bottom == "auto" and self.tracker.synced:
-            turned = {63 - square: piece for square, piece in self._reading.items()}
-            if turned == self.tracker.board.piece_map():  # the board was flipped
-                self.bottom, self._reading = not self.bottom, turned
+        if vision.UNKNOWN not in symbols and symbols.count("K") == symbols.count("k") == 1:
+            return symbols
+        start_side = PieceReader.starting_side(frame)
+        if start_side is None:
+            return None  # covered, still moving, or not a board any more
+        self.learned.learn(frame, start_side)
+        self.learned.save(self.templates)
+        rows = str(chess.Board() if start_side else chess.Board().transform(chess.flip_vertical)
+                   .transform(chess.flip_horizontal))
+        return rows.split()
+
+    def _choose_side(self, symbols: List[str]) -> bool:
+        """Your men are at the bottom. True if there is no doubt. Checked on every reading, never remembered
+        from an earlier game; only an unclear endgame keeps the last answer."""
+        lean = vision.side_lean(symbols)
+        if self._forced and "".join(symbols).count(".") > 32:
+            return True
+        self._forced = False
+        clear = abs(lean) >= CLEAR_LEAN
+        if clear or not self._oriented:
+            self.bottom, self._oriented = lean >= 0, True
+        return clear
 
     # --------------------------------------------------------- suggestions
 
-    def _suggest(self, now: float) -> bool:
+    def _advise(self, now: float) -> None:
         board = self.tracker.board
         if board.is_game_over():
-            self._say("Game over", board.result())
-            return False
-        mover = "White" if board.turn else "Black"
-        if not self.options.both_sides and board.turn != self.bottom:
-            self._say("Opponent's turn", "Your next move shows up here.")
-            return False
+            result = board.result()
+            white = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
+            self._show_bar(white, result)
+            self._say("Game over", {1.0: "White won", 0.0: "Black won"}.get(white, "Draw"))
+            return
         if self.engine is None:
-            self._say("Stockfish is missing", "Open More and choose the Stockfish program.")
-            return False
-        if self._engine_failed:
-            return False
+            self._say("Stockfish is missing", "Press the button to choose it.")
+            return
+        if self._watched != board.fen():
+            self._watched = board.fen()
+            self.engine.watch(board)
+        ours = board.turn == self.bottom
+        analysis = self.engine.look(board)
+        if analysis is None:
+            if self.engine.error:
+                self._say("Stockfish stopped working", self.engine.error)
+            elif ours:
+                self._say("Thinking…")
+            else:
+                self._say("Their turn")
+            return
 
-        changed = False
-        if self.suggestion is None:
-            self._say("Thinking…")
-            if self._job is None:
-                self._job = self.engine.suggest(board, self.options.think_time)
-            if not self._job.done():
-                return False
-            try:
-                self.suggestion = self._job.result()
-            except Exception as error:  # the engine is a separate program
-                self._engine_failed = True
-                self._say("Stockfish stopped working", str(error))
-                return False
-            changed = True
+        share = self._show_bar(analysis.white_share, analysis.label)
+        if not ours:
+            self._say("Their turn", verdict(share, analysis.label))
+            return
+        self._say(describe(board, analysis.move), verdict(share, analysis.label))
 
-        tip = self.suggestion
-        self._say(describe(board, tip.move),
-                  f"{mover + ': ' if self.options.both_sides else ''}{tip.verdict} ({tip.score})")
         if self._played_at is not None:
             if now - self._played_at < CONFIRM_WITHIN:
-                return changed
+                return
             if self._attempts >= 2:
                 self._stop_auto("The move did not go through")
-                return True
-        if now - self._position_since >= self.options.arrow_delay or self._attempts:
-            move = self.suggestion.move
-            start = cell_of(move.from_square, self.bottom)
-            end = cell_of(move.to_square, self.bottom)
-            self._covered = self.arrow.show(start, end)
-            self._arrow_since = now
-        return changed
+        if self._covered is None or analysis.move != self.move:
+            self._show_arrow(analysis.move, now)
+        elif (self.options.auto_move and analysis.final
+              and now - self._arrow_since >= ARROW_BEFORE_PLAY):
+            self._play(now)
+
+    def _show_bar(self, white_share: float, label: str) -> float:
+        share = white_share if self.bottom else 1 - white_share
+        self.view.show_bar(share, label, self.bottom)
+        return share
+
+    def _show_arrow(self, move: chess.Move, now: float) -> None:
+        covered = self.view.show_arrow(
+            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom)
+        )
+        # The old arrow may still be on screen for a moment.
+        self._covered = covered if self._covered is None else covered | self._covered
+        self.move, self._arrow_since = move, now
 
     def _hide_arrow(self, now: float) -> None:
         if self._covered is not None:
-            self.arrow.hide()
+            self.view.hide_arrow()
             self._covered = None
             self._previous = None
             self._quiet_until = now + SETTLE
@@ -224,8 +268,7 @@ class Controller:
     # ------------------------------------------------------------ auto-move
 
     def _play(self, now: float) -> None:
-        assert self.suggestion is not None
-        move = self.suggestion.move
+        move = self.move
         self._hide_arrow(now)
         start = cell_of(move.from_square, self.bottom)
         end = cell_of(move.to_square, self.bottom)
@@ -237,7 +280,8 @@ class Controller:
         self._attempts += 1
         self._played_at = now
         try:
-            self.play(start, end, promotion, self.options.drag)
+            # Click first; a site that only takes dragging gets that next.
+            self.play(start, end, promotion, self._attempts > 1)
         except Exception as error:
             self._stop_auto(str(error) or "The mouse was moved")
 
@@ -247,7 +291,7 @@ class Controller:
 
     def _stop_auto(self, reason: str) -> None:
         self.options.auto_move = False
-        self.auto_problem = f"{reason}. Auto-move is off."
+        self.auto_problem = f"{reason}. Auto-play is off."
         self._played_at = None
         self._attempts = 0
 
@@ -256,9 +300,11 @@ def differs(
     a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
 ) -> bool:
     """True if any square changed noticeably, ignoring `covered` pixels."""
-    difference = np.abs(a.astype(np.int16) - b).max(axis=2).astype(np.float32)
-    weight = np.ones_like(difference) if covered is None else (~covered).astype(np.float32)
+    difference = cv2.absdiff(a, b).max(axis=2).astype(np.float32)
     shape = (8, CELL, 8, CELL)
+    if covered is None:
+        return bool((difference.reshape(shape).mean(axis=(1, 3)) > limit).any())
+    weight = (~covered).astype(np.float32)
     total = (difference * weight).reshape(shape).sum(axis=(1, 3))
     count = weight.reshape(shape).sum(axis=(1, 3))
     return bool((total / np.maximum(count, 1) > limit)[count > 60].any())

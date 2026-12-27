@@ -1,9 +1,11 @@
-"""Stockfish, run in the background so the window never freezes."""
+"""Stockfish, thinking in the background about whatever is on the board."""
 from __future__ import annotations
 
+import math
 import os
 import shutil
-from concurrent.futures import Future, ThreadPoolExecutor
+import threading
+import time
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -16,20 +18,21 @@ COMMON_PATHS = (
     "/usr/local/bin/stockfish",
     "/usr/games/stockfish",
 )
+FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
+THINK_TIME = 0.8
 
 
-class Suggestion(NamedTuple):
+class Analysis(NamedTuple):
     move: chess.Move
-    san: str
-    score: str  # this and the verdict are from the mover's point of view
-    verdict: str = ""
+    white_share: float  # White's chance of winning, 0 to 1
+    label: str  # short score for the bar, from the leader's side: "1.3" or "M3"
+    final: bool
 
 
 def find_engine(configured: str = "") -> Optional[str]:
     if configured and Path(configured).is_file():
         return configured
-    bundled = sorted((ROOT / "engine").rglob("stockfish*"))
-    for path in bundled:
+    for path in sorted((ROOT / "engine").rglob("stockfish*")):
         is_program = path.suffix == ".exe" if os.name == "nt" else os.access(path, os.X_OK)
         if path.is_file() and is_program:
             return str(path)
@@ -40,63 +43,127 @@ def find_engine(configured: str = "") -> Optional[str]:
 
 
 class Engine:
+    """`watch` a position, then `look` for the answer as often as you like."""
+
     def __init__(self, path: str) -> None:
         self.path = path
-        self._pool = ThreadPoolExecutor(max_workers=1)
-        self._process: Optional[chess.engine.SimpleEngine] = None
+        self.error = ""
+        self._wake = threading.Condition()
+        self._wanted: Optional[chess.Board] = None
+        self._running: Optional[chess.engine.SimpleAnalysisResult] = None
+        self._answer: Optional[tuple] = None  # (fen, Analysis)
+        self._closed = False
+        self._thread = threading.Thread(target=self._work, daemon=True)
+        self._thread.start()
 
-    def suggest(self, board: chess.Board, seconds: float) -> "Future[Suggestion]":
-        return self._pool.submit(self._think, board.copy(stack=False), seconds)
+    def watch(self, board: chess.Board) -> None:
+        with self._wake:
+            self.error = ""
+            self._wanted = board.copy(stack=False)
+            if self._running:
+                self._running.stop()
+            self._wake.notify()
 
-    def _think(self, board: chess.Board, seconds: float) -> Suggestion:
-        try:
-            if self._process is None:
-                self._process = self._launch()
-            info = self._process.analyse(board, chess.engine.Limit(time=seconds))
-        except chess.engine.EngineError:
-            self._quit()  # start afresh next time
-            raise
-        move = info["pv"][0]
-        score = info["score"].relative
-        return Suggestion(move, board.san(move), _score_text(score), _verdict(score))
+    def look(self, board: chess.Board) -> Optional[Analysis]:
+        answer = self._answer
+        return answer[1] if answer and answer[0] == board.fen() else None
 
-    def _launch(self) -> chess.engine.SimpleEngine:
-        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console
-        return chess.engine.SimpleEngine.popen_uci(self.path, **flags)
+    def close(self) -> None:
+        with self._wake:
+            self._closed = True
+            if self._running:
+                self._running.stop()
+            self._wake.notify()
+        self._thread.join(timeout=3)
 
-    def _quit(self) -> None:
-        process, self._process = self._process, None
+    # --------------------------------------------------- the engine's thread
+
+    def _work(self) -> None:
+        process: Optional[chess.engine.SimpleEngine] = None
+        while True:
+            try:
+                if process is None:
+                    process = self._launch()
+                with self._wake:
+                    while self._wanted is None and not self._closed:
+                        self._wake.wait()
+                    if self._closed:
+                        break
+                    board, self._wanted = self._wanted, None
+                self._analyse(process, board)
+            except (chess.engine.EngineError, OSError) as error:
+                self.error = str(error) or type(error).__name__
+                process = None
+                with self._wake:  # try again when there is a new position
+                    while self._wanted is None and not self._closed:
+                        self._wake.wait()
+                    if self._closed:
+                        break
         if process:
             try:
                 process.quit()
             except (chess.engine.EngineError, TimeoutError):
                 process.close()
 
-    def close(self) -> None:
-        self._pool.submit(self._quit)
-        self._pool.shutdown(wait=True)
+    def _launch(self) -> chess.engine.SimpleEngine:
+        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console
+        process = chess.engine.SimpleEngine.popen_uci(self.path, **flags)
+        # Leave cores free for the browser and the arrow.
+        threads = max(1, min(4, (os.cpu_count() or 2) - 1))
+        for name, value in (("Threads", threads), ("Hash", 128)):
+            if name in process.options:
+                process.configure({name: value})
+        process.analyse(chess.Board(), chess.engine.Limit(time=0.05))  # warm up
+        return process
+
+    def _analyse(self, process: chess.engine.SimpleEngine, board: chess.Board) -> None:
+        if board.is_game_over():
+            return
+        fen, started, latest = board.fen(), time.monotonic(), None
+        with process.analysis(board, chess.engine.Limit(time=THINK_TIME)) as analysis:
+            with self._wake:
+                if self._wanted is not None or self._closed:
+                    return
+                self._running = analysis
+            try:
+                for info in analysis:
+                    if self._wanted is not None:
+                        return
+                    if info.get("pv") and "score" in info and not (
+                        info.get("lowerbound") or info.get("upperbound")
+                    ):
+                        latest = info
+                    if latest and time.monotonic() - started >= FIRST_ANSWER:
+                        self._answer = (fen, _analysis(latest, final=False))
+            finally:
+                with self._wake:
+                    self._running = None
+        if latest and self._wanted is None:
+            self._answer = (fen, _analysis(latest, final=True))
 
 
-def _score_text(score: chess.engine.Score) -> str:
+def _analysis(info: chess.engine.InfoDict, final: bool) -> Analysis:
+    score = info["score"].white()
     mate = score.mate()
     if mate is not None:
-        return f"mate in {abs(mate)}" if mate > 0 else f"mated in {abs(mate)}"
-    return f"{score.score() / 100:+.2f}"
+        white_wins = score > chess.engine.Cp(0)
+        return Analysis(info["pv"][0], float(white_wins), f"M{abs(mate)}", final)
+    points = score.score()
+    # The curve Lichess uses to turn a score into a chance of winning.
+    share = 1 / (1 + math.exp(-0.00368208 * points))
+    return Analysis(info["pv"][0], share, f"{abs(points) / 100:.1f}", final)
 
 
-def _verdict(score: chess.engine.Score) -> str:
-    mate = score.mate()
-    if mate is not None:
-        return f"Checkmate in {mate}" if mate > 0 else "Losing"
-    pawns = score.score() / 100
-    size = abs(pawns)
-    if size < 0.5:
-        return "Even game"
-    if size < 1.5:
-        return "Slightly better" if pawns > 0 else "Slightly worse"
-    if size < 4:
-        return "Better" if pawns > 0 else "Worse"
-    return "Winning" if pawns > 0 else "Losing"
+def verdict(share: float, label: str) -> str:
+    """How things stand for the player who has `share` of the chances."""
+    if label.startswith("M"):
+        moves = label[1:]
+        return f"Checkmate in {moves}" if share > 0.5 else f"Checkmated in {moves}"
+    for limit, words in ((0.2, "You're losing"), (0.38, "You're worse"), (0.46, "Slightly worse"),
+                         (0.54, "Even game"), (0.62, "Slightly better"), (0.8, "You're better")):
+        if share < limit:
+            return words
+    return "You're winning"
 
 
 def describe(board: chess.Board, move: chess.Move) -> str:

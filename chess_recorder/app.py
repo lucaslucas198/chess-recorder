@@ -4,93 +4,145 @@ from __future__ import annotations
 import json
 import sys
 import time
-from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Optional, Tuple
 
+import chess
+import chess.svg
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QScreen
+from PySide6.QtCore import (
+    QByteArray, QEasingCurve, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation,
+)
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPainter, QScreen
+from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QFileDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
+    QVBoxLayout, QWidget,
 )
 
 from . import permissions
 from .controller import Controller, Options
 from .engine import ROOT, Engine, find_engine
-from .overlay import AreaPicker, ArrowOverlay, arrow_mask
+from .overlay import AreaPicker, ArrowOverlay, EvalBar, arrow_mask
 from .screen import Capture, Mouse, MouseTaken, to_logical, to_native
 from .tracker import GameTracker
 from .vision import Rect, find_board
 
 SETTINGS = ROOT / "data" / "settings.json"
-TEMPLATES = ROOT / "data" / "pieces.npz"
+TEMPLATES = ROOT / "data" / "learned.npz"
 GAMES = ROOT / "games"
-TICK_MS = 150
-SEARCH_EVERY = 1.5
-REFIND_EVERY = 3.0
+TICK_MS = 40
+SEARCH_EVERY = 0.7
+REFIND_EVERY = 2.0
 
 STYLE = """
-#window { background: #1f2226; }
-QWidget { color: #e9ecef; font-size: 13px; }
-#state { color: #8b939c; font-size: 12px; }
-#title { font-size: 25px; font-weight: 600; }
-#detail { color: #aeb6bf; }
-#hint { color: #8b939c; font-size: 11px; }
-#card { background: #2a2e33; border-radius: 12px; }
-QPushButton { background: #363b42; border: none; border-radius: 8px; padding: 9px 12px; }
-QPushButton:hover { background: #424850; }
-QPushButton:pressed { background: #2f343a; }
-QPushButton#main { background: #1479e6; color: white; font-weight: 600; }
-QPushButton#main:hover { background: #2b8af0; }
-QPushButton#more { background: transparent; color: #8b939c; padding: 4px; }
-QPushButton#more:hover { color: #e9ecef; }
-QPlainTextEdit, QComboBox, QDoubleSpinBox {
-  background: #2a2e33; border: 1px solid #3b4148; border-radius: 6px; padding: 4px 6px; }
-QComboBox QAbstractItemView { background: #2a2e33; selection-background-color: #1479e6; }
+#window { background: #1d1f23; }
+QWidget { color: #f1f3f5; font-size: 13px; }
+#card { background: #282b30; border-radius: 14px; }
+#icon { background: #e4dfd2; border-radius: 10px; }
+#title { font-size: 20px; font-weight: 700; }
+#detail { color: #a3abb4; }
+QPushButton { background: transparent; color: #a3abb4; border: none; border-radius: 8px;
+  padding: 7px 10px; }
+QPushButton:hover { background: #2e3238; color: #f1f3f5; }
+QPushButton:pressed { background: #26292e; }
+QPushButton#main { background: #2578ff; color: white; font-weight: 600; }
+QPushButton#main:hover { background: #3d88ff; }
+QPushButton#soft { background: #2e3238; color: #f1f3f5; }
+QPushButton#soft:hover { background: #393e45; }
+QPlainTextEdit { background: #282b30; border: none; border-radius: 10px; padding: 6px 8px; }
+QToolTip { background: #282b30; color: #f1f3f5; border: 1px solid #393e45; }
 """
 
 
-class ArrowAdapter:
-    def __init__(self, overlay: ArrowOverlay) -> None:
-        self.overlay = overlay
+class ScreenView:
+    """What the controller draws on the screen."""
 
-    def show(self, start, end) -> np.ndarray:
-        self.overlay.show_arrow(start, end)
+    def __init__(self) -> None:
+        self.arrow, self.bar = ArrowOverlay(), EvalBar()
+
+    def place(self, board: QRect, screen: QRect) -> None:
+        self.arrow.setGeometry(board)
+        self.bar.place(board, screen)
+
+    def show_arrow(self, start, end) -> np.ndarray:
+        self.arrow.show_arrow(start, end)
         return arrow_mask(start, end)
 
-    def hide(self) -> None:
-        self.overlay.hide()
+    def hide_arrow(self) -> None:
+        self.arrow.hide()
+
+    def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None:
+        self.bar.show_share(bottom_share, label, bottom)
+
+    def hide_bar(self) -> None:
+        self.bar.hide()
+
+
+class Switch(QAbstractButton):
+    """A sliding on/off switch."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(140)
+        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._motion.setStartValue(0.0)
+        self._motion.setEndValue(0.0)
+        self._motion.valueChanged.connect(lambda _value: self.update())
+        self.toggled.connect(self._slide)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(42, 24)
+
+    def _slide(self, on: bool) -> None:
+        now = float(self._motion.currentValue())
+        self._motion.stop()
+        self._motion.setStartValue(now)
+        self._motion.setEndValue(1.0 if on else 0.0)
+        self._motion.start()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        at = float(self._motion.currentValue())
+        off, on = QColor("#454b53"), QColor("#2578ff")
+        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
+                                  zip(off.getRgb()[:3], on.getRgb()[:3]))))
+        painter.drawRoundedRect(self.rect(), 12, 12)
+        painter.setBrush(QColor("white"))
+        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
 
 
 class Window(QWidget):
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle("Chess Recorder")
-        saved = self._load_settings()
-        self.options = Options(**{f.name: saved[f.name] for f in fields(Options) if f.name in saved})
-        self.options.auto_move = False  # always switched on by hand, every time
-        self.engine_path = str(saved.get("engine", ""))
+        self.engine_path = self._load_engine_path()
+        self.options = Options()  # auto-play is switched on by hand, every time
 
         self.capture = Capture()
         self.mouse: Optional[Mouse] = None
-        self.overlay = ArrowOverlay()
+        self.view = ScreenView()
         self.area: Optional[QRectF] = None  # the board, in native coordinates
         self.picked_by_hand = False
         self.paused = False
         self.picker: Optional[AreaPicker] = None
         self._last_search = float("-inf")
-        self._settings_link = ""
+        self._icon = ""
 
         path = find_engine(self.engine_path)
         self.controller = Controller(
-            self._grab_board, ArrowAdapter(self.overlay), self._play_on_screen,
+            self._grab_board, self.view, self._play_on_screen,
             Engine(path) if path else None, GameTracker(GAMES), self.options, TEMPLATES,
         )
         self._build()
         self._look_for_board()
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
 
     def begin(self) -> None:
@@ -112,18 +164,17 @@ class Window(QWidget):
             widget.clicked.connect(lambda _checked=False: action())
             return widget
 
-        def label(name: str, height: int = 0) -> QLabel:
+        def label(name: str, height: int) -> QLabel:
             widget = QLabel()
             widget.setObjectName(name)
             widget.setWordWrap(True)
-            if height:
-                widget.setFixedHeight(height)
+            widget.setFixedHeight(height)
             widget.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             return widget
 
-        def row(*widgets: QWidget) -> QHBoxLayout:
+        def row(*widgets: QWidget, spacing: int = 6) -> QHBoxLayout:
             box = QHBoxLayout()
-            box.setSpacing(8)
+            box.setSpacing(spacing)
             for widget in widgets:
                 box.addWidget(widget)
             return box
@@ -132,121 +183,97 @@ class Window(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(STYLE)
 
-        # Always visible: the move, one switch, two buttons.
-        self.state, self.title, self.detail = label("state", 16), label("title", 34), label("detail", 52)
-        self.fix = button("Open Mac settings", lambda: QDesktopServices.openUrl(QUrl(self._settings_link)), "main")
+        # The move.
+        self.icon = QSvgWidget()
+        self.icon.setObjectName("icon")
+        self.icon.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.icon.setFixedSize(52, 52)
+        self.title, self.detail = label("title", 26), label("detail", 20)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(self.title)
+        words.addWidget(self.detail)
+        self.fix = button("", self._fix, "main")
         self.fix.hide()
         card = QWidget()
         card.setObjectName("card")
+        card.setFixedWidth(270)
         inside = QVBoxLayout(card)
-        inside.setContentsMargins(16, 14, 16, 12)
-        inside.setSpacing(6)
-        for widget in (self.state, self.title, self.detail, self.fix):
-            inside.addWidget(widget)
+        inside.setContentsMargins(14, 14, 14, 14)
+        inside.setSpacing(10)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        top.addWidget(self.icon)
+        top.addLayout(words, 1)
+        inside.addLayout(top)
+        inside.addWidget(self.fix)
 
-        self.auto = QCheckBox("Play the move for me")
-        self.auto.setToolTip("Move your mouse while it plays to take over.")
+        # One switch and one quiet row of buttons.
+        self.auto = Switch()
+        self.auto.setToolTip("Plays the move with your mouse. Move the mouse to take over.\n"
+                             "Not for games against people: chess sites ban engine help.")
         self.auto.toggled.connect(self._auto_toggled)
-        note = label("hint", 30)
-        note.setText("Chess sites ban engine help in games against other people.")
+        auto_row = QHBoxLayout()
+        auto_row.setContentsMargins(4, 0, 4, 0)
+        auto_row.addWidget(QLabel("Auto-play"), 1)
+        auto_row.addWidget(self.auto)
         self.pause = button("Pause", self._toggle)
         self.select = button("Select board", self._pick)
-        self.more = button("More", self._toggle_more, "more")
+        self.more = button("More", self._toggle_more)
 
-        # Tucked away under More.
+        # Under More: the recorded game, and two corrections.
         self.moves = QPlainTextEdit()
         self.moves.setReadOnly(True)
         self.moves.setFixedHeight(70)
-        self.moves.setPlaceholderText("Recorded moves appear here.")
-        self.think = self._seconds(0.1, 60, "think_time")
-        self.delay = self._seconds(0, 60, "arrow_delay")
-        self.sides = self._choice([("My side", False), ("Both sides", True)], "both_sides")
-        self.bottom = self._choice([("Automatic", "auto"), ("White", "white"), ("Black", "black")], "bottom")
-        self.style_of_move = self._choice([("Clicking", False), ("Dragging", True)], "drag")
-        form = QFormLayout()
-        form.addRow("Think for", self.think)
-        form.addRow("Extra wait", self.delay)
-        form.addRow("Show moves for", self.sides)
-        form.addRow("I play", self.bottom)
-        form.addRow("Moves pieces by", self.style_of_move)
+        self.moves.setPlaceholderText("Your game is recorded here.")
         self.extras = QWidget()
         below = QVBoxLayout(self.extras)
         below.setContentsMargins(0, 0, 0, 0)
-        below.setSpacing(8)
+        below.setSpacing(6)
         below.addWidget(self.moves)
-        below.addLayout(row(button("Copy game", self._copy), button("Saved games", self._open_games)))
-        below.addLayout(form)
-        below.addLayout(row(button("Wrong turn", self._switch_turn),
-                            button("Stockfish…", self._choose_engine)))
+        below.addLayout(row(button("Copy game", self._copy, "soft"),
+                            button("Saved games", self._open_games, "soft")))
+        below.addLayout(row(button("Wrong color", self._wrong_side, "soft"),
+                            button("Wrong turn", self._wrong_turn, "soft")))
         self.extras.hide()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 10)
+        layout.setContentsMargins(12, 12, 12, 10)
         layout.setSpacing(10)
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
         layout.addWidget(card)
-        layout.addWidget(self.auto)
-        layout.addWidget(note)
-        layout.addLayout(row(self.pause, self.select))
-        layout.addWidget(self.more)
+        layout.addLayout(auto_row)
+        layout.addLayout(row(self.pause, self.select, self.more, spacing=2))
         layout.addWidget(self.extras)
-        card.setFixedWidth(290)
-
-    def _seconds(self, low: float, high: float, name: str) -> QDoubleSpinBox:
-        box = QDoubleSpinBox()
-        box.setRange(low, high)
-        box.setDecimals(1)
-        box.setSingleStep(0.5)
-        box.setSuffix(" s")
-        box.setValue(getattr(self.options, name))
-        box.valueChanged.connect(lambda v: self._set(name, v))
-        return box
-
-    def _choice(self, entries, name: str) -> QComboBox:
-        box = QComboBox()
-        for text, value in entries:
-            box.addItem(text, value)
-        box.setCurrentIndex(max(0, box.findData(getattr(self.options, name))))
-        box.currentIndexChanged.connect(lambda _i: self._set(name, box.currentData()))
-        return box
 
     def _toggle_more(self) -> None:
         opening = self.extras.isHidden()
         self.extras.setVisible(opening)
         self.more.setText("Less" if opening else "More")
 
-    def _say(self, state: str, title: str, detail: str = "", link: str = "") -> None:
-        self.state.setText(state)
-        self.title.setText(title)
-        # Long titles such as "Pawn takes e8, queen" get a smaller font.
-        self.title.setStyleSheet("font-size: 18px;" if len(title) > 18 else "")
-        self.detail.setText(detail)
-        self._settings_link = link
-        self.fix.setVisible(bool(link))
+    def _say(self, title: str, detail: str = "", piece: str = "", fix: str = "") -> None:
+        if (title, detail, fix) != (self.title.text(), self.detail.text(), self.fix.text()):
+            self.title.setText(title)
+            self.title.setStyleSheet("font-size: 16px;" if len(title) > 16 else "")
+            self.detail.setText(detail)
+            # Instructions need more room than a verdict.
+            self.detail.setFixedHeight(20 if len(detail) < 27 else 70)
+            self.fix.setText(fix)
+            self.fix.setVisible(bool(fix))
+        if piece != self._icon or not self._icon:
+            self._icon = piece
+            self.icon.setVisible(bool(piece))
+            if piece:
+                self.icon.load(QByteArray(chess.svg.piece(chess.Piece.from_symbol(piece)).encode()))
 
     # ------------------------------------------------------------ settings
 
-    def _set(self, name: str, value) -> None:
-        setattr(self.options, name, value)
-        self._save_settings()
-        if name == "bottom":
-            self.controller.reset_view()
-        elif name in ("both_sides", "think_time"):
-            self.controller.position_edited(time.monotonic())
-
     @staticmethod
-    def _load_settings() -> dict:
+    def _load_engine_path() -> str:
         try:
-            data = json.loads(SETTINGS.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
-    def _save_settings(self) -> None:
-        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        data = {**asdict(self.options), "engine": self.engine_path}
-        data.pop("auto_move")
-        SETTINGS.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            return str(json.loads(SETTINGS.read_text(encoding="utf-8")).get("engine", ""))
+        except (OSError, ValueError, AttributeError):
+            return ""
 
     # ------------------------------------------------------ finding a board
 
@@ -254,11 +281,10 @@ class Window(QWidget):
         self.area, self.picked_by_hand = None, False
         self.controller.reset_view()
         if permissions.can_see_screen():
-            self._say("Looking", "Open a chess board", "I'll find it on your screen by myself.")
+            self._say("Open a chess board", "I'll find it by myself.")
         else:
-            self._say("Permission needed", "Allow Screen Recording",
-                      "Turn it on for Terminal, then quit Terminal and start me again.",
-                      permissions.SCREEN_SETTINGS)
+            self._say("One permission", "Turn on Screen Recording for Terminal, then quit "
+                      "Terminal and start me again.", fix="Open settings")
 
     def _search(self) -> Optional[Tuple[QRectF, QScreen]]:
         """Look for a board on every screen. The area is in native coordinates."""
@@ -273,10 +299,10 @@ class Window(QWidget):
     def _use(self, area: QRectF, screen: QScreen, by_hand: bool) -> None:
         self.area, self.picked_by_hand = area, by_hand
         place = to_logical(area, screen).toRect()
-        self.overlay.place(place)
+        self.view.place(place, screen.geometry())
         self.controller.reset_view()
-        self._say("Watching", "Reading the board…")
-        self._step_aside(place, screen)
+        self._say("Reading the board…")
+        self._step_aside(place.united(self.view.bar.geometry()), screen)
 
     def _step_aside(self, board: QRect, screen: QScreen) -> None:
         """Move this window off the board if it covers part of it."""
@@ -302,7 +328,7 @@ class Window(QWidget):
     def _picked(self, rect: Optional[QRectF], screen: QScreen) -> None:
         # Let the dimmed layer leave the screen, then snap to the exact squares.
         area = to_native(rect, screen) if rect is not None else None
-        QTimer.singleShot(300, lambda: self._snap(area, screen))
+        QTimer.singleShot(250, lambda: self._snap(area, screen))
 
     def _snap(self, area: Optional[QRectF], screen: QScreen) -> None:
         if area is None:
@@ -323,9 +349,9 @@ class Window(QWidget):
         self.auto.setChecked(False)
         if self.paused:
             self.controller.reset_view()
-            self._say("Paused", "Paused", "Press Resume to go on.")
+            self._say("Paused")
         elif self.picked_by_hand:
-            self._say("Watching", "Reading the board…")
+            self._say("Reading the board…")
         else:
             self._look_for_board()
             self._last_search = float("-inf")
@@ -343,7 +369,7 @@ class Window(QWidget):
             self._step(time.monotonic())
         except Exception as error:
             self._toggle(paused=True)
-            self._say("Stopped", "Something went wrong", str(error))
+            self._say("Something went wrong", str(error))
 
     def _step(self, now: float) -> None:
         if self.area is None:
@@ -361,10 +387,18 @@ class Window(QWidget):
             self._refresh()
         if self.auto.isChecked() and not self.options.auto_move:
             self.auto.setChecked(False)
-        if self.controller.title:
-            your_move = self.controller.suggestion is not None and not self.controller.lost
-            self._say(self.controller.auto_problem or ("Your move" if your_move else "Watching"),
-                      self.controller.title, self.controller.detail)
+        self._show_state()
+
+    def _show_state(self) -> None:
+        c = self.controller
+        if not c.title:
+            return
+        piece = ""
+        if c.move is not None and not c.lost:
+            man = c.tracker.board.piece_at(c.move.from_square)
+            piece = man.symbol() if man else ""
+        self._say(c.title, c.auto_problem or c.detail, piece,
+                  "" if c.engine else "Choose Stockfish")
 
     def _follow_board(self) -> bool:
         """The page may have been scrolled or closed. False if the board is gone."""
@@ -396,27 +430,32 @@ class Window(QWidget):
     def _auto_toggled(self, on: bool) -> None:
         if on and not permissions.can_use_mouse(ask=True):
             self.auto.setChecked(False)
-            self.controller.auto_problem = "Allow Accessibility for Terminal, then tick again."
+            self.controller.auto_problem = "Allow Accessibility for Terminal, then switch it on again."
             return
         self.options.auto_move = on
         if on:
             self.controller.auto_problem = ""
 
-    def _switch_turn(self) -> None:
-        if self.controller.tracker.switch_turn():
-            self.controller.position_edited(time.monotonic())
-            self._refresh()
+    def _wrong_side(self) -> None:
+        self.controller.swap_side(time.monotonic())
+
+    def _wrong_turn(self) -> None:
+        self.controller.swap_turn(time.monotonic())
+
+    def _fix(self) -> None:
+        if self.controller.engine:
+            QDesktopServices.openUrl(QUrl(permissions.SCREEN_SETTINGS))
+        else:
+            self._choose_engine()
 
     def _choose_engine(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose the Stockfish program")
         if not path:
             return
-        if self.controller.engine:
-            self.controller.engine.close()
         self.engine_path = path
         self.controller.engine = Engine(path)
-        self.controller.position_edited(time.monotonic())
-        self._save_settings()
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS.write_text(json.dumps({"engine": path}), encoding="utf-8")
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.controller.tracker.pgn())
@@ -433,7 +472,8 @@ class Window(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.timer.stop()
-        self.overlay.close()
+        self.view.arrow.close()
+        self.view.bar.close()
         if self.controller.engine:
             self.controller.engine.close()
         event.accept()

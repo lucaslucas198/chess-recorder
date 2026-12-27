@@ -79,7 +79,7 @@ class Mouse:
 
     def _go(self, point: Point) -> None:
         self._mouse.position = (round(point[0]), round(point[1]))
-        time.sleep(0.06)
+        time.sleep(0.03)
         self._check(point)
 
     def _check(self, point: Point) -> None:
@@ -90,7 +90,7 @@ class Mouse:
     def _click(self, point: Point) -> None:
         self._go(point)
         self._mouse.click(self._button)
-        time.sleep(0.1)
+        time.sleep(0.05)
 
     def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool) -> None:
         before = self._mouse.position

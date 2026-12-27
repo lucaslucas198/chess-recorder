@@ -16,7 +16,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `training/`: how `pieces.onnx` was made (needs PyTorch; not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
-- `chess_recorder/overlay.py`: the click-through arrow and the area picker
+- `chess_recorder/overlay.py`: the click-through arrow, the win bar and the area picker
 - `chess_recorder/screen.py`: capture, mouse, native/logical coordinates
 - `chess_recorder/permissions.py`: macOS Screen Recording and Accessibility checks
 - `chess_recorder/app.py`: the window; searches for a board on its own
@@ -26,7 +26,11 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - The arrow shows up in screenshots. While it is visible, frames are compared
   with the last clean one, ignoring the pixels it covers. It is hidden before
   the board is read or clicked.
-- Seeing the starting position teaches exact templates, which win over the network.
-- Keep the window simple: the move, one switch, two buttons. The rest goes under More.
+- If the network can't read the starting position, exact templates are learned from it.
+- Keep the window simple: the move, one switch, three quiet buttons. No settings.
+- The user's men are always at the bottom. The side is worked out on every
+  reading (`side_lean`), never remembered from an earlier game.
+- Speed matters: the engine streams its answer, so the arrow shows after 0.1 s of
+  thinking and is refined until 0.8 s.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
 - Auto-move starts off every time and stops when the user moves the mouse.

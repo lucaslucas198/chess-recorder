@@ -1,6 +1,4 @@
 """The window, driven with a fake screen in place of the real one."""
-import json
-
 import chess
 import pytest
 from PySide6.QtCore import QRect
@@ -22,14 +20,15 @@ class FakeCapture:
 @pytest.fixture
 def window(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "SETTINGS", tmp_path / "data" / "settings.json")
-    monkeypatch.setattr(app, "TEMPLATES", tmp_path / "data" / "pieces.npz")
+    monkeypatch.setattr(app, "TEMPLATES", tmp_path / "data" / "learned.npz")
     monkeypatch.setattr(app, "GAMES", tmp_path / "games")
     monkeypatch.setattr(app, "Capture", FakeCapture)
     monkeypatch.setattr(app, "find_engine", lambda _path: None)
     w = app.Window()
     yield w
     w.timer.stop()
-    w.overlay.close()
+    w.view.arrow.close()
+    w.view.bar.close()
 
 
 @pytest.fixture
@@ -38,8 +37,8 @@ def run(window, monkeypatch):
     monkeypatch.setattr(app.time, "monotonic", lambda: clock[0])
 
     def advance(seconds):
-        for _ in range(round(seconds / 0.15)):
-            clock[0] += 0.15
+        for _ in range(round(seconds / 0.05)):
+            clock[0] += 0.05
             window._tick()
     return advance
 
@@ -80,20 +79,22 @@ def test_pause_and_resume(window, run):
     assert window.moves.toPlainText() == "1. e4"
 
 
-def test_settings_are_kept_but_auto_move_is_not(window):
-    window.delay.setValue(5)
+def test_auto_play_starts_off(window):
     window.auto.setChecked(True)
-    window._save_settings()
-    saved = json.loads(app.SETTINGS.read_text())
-    assert saved["arrow_delay"] == 5 and "auto_move" not in saved
-    again = app.Window()
-    assert again.options.arrow_delay == 5 and not again.auto.isChecked()
+    assert window.options.auto_move
+    assert not app.Window().options.auto_move
+
+
+def test_missing_stockfish_offers_a_button(window, run):
+    run(1)
+    assert window.title.text() == "Stockfish is missing"
+    assert window.fix.text() == "Choose Stockfish" and not window.fix.isHidden()
 
 
 def test_mac_without_permission_says_what_to_do(window, monkeypatch):
     monkeypatch.setattr(permissions, "can_see_screen", lambda ask=False: False)
     window._look_for_board()
-    assert "Screen Recording" in window.title.text() and not window.fix.isHidden()
+    assert "Screen Recording" in window.detail.text() and not window.fix.isHidden()
     monkeypatch.setattr(permissions, "can_use_mouse", lambda ask=False: False)
     window.auto.setChecked(True)
     assert not window.auto.isChecked() and not window.options.auto_move
