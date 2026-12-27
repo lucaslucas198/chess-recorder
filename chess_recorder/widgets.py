@@ -1,0 +1,117 @@
+"""Small controls shared by the windows."""
+from __future__ import annotations
+
+from typing import Sequence
+
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QAbstractButton, QWidget
+
+
+class Switch(QAbstractButton):
+    """A sliding on/off switch."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(140)
+        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._motion.setStartValue(0.0)
+        self._motion.setEndValue(0.0)
+        self._motion.valueChanged.connect(lambda _value: self.update())
+        self.toggled.connect(self._slide)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(42, 24)
+
+    def set_now(self, on: bool) -> None:
+        """Set it without the animation and without telling anyone."""
+        self.blockSignals(True)
+        self.setChecked(on)
+        self.blockSignals(False)
+        self._motion.setStartValue(float(on))
+        self._motion.setEndValue(float(on))
+
+    def _slide(self, on: bool) -> None:
+        now = float(self._motion.currentValue())
+        self._motion.stop()
+        self._motion.setStartValue(now)
+        self._motion.setEndValue(1.0 if on else 0.0)
+        self._motion.start()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        at = float(self._motion.currentValue())
+        off, on = QColor("#454b53"), QColor("#2578ff")
+        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
+                                  zip(off.getRgb()[:3], on.getRgb()[:3]))))
+        painter.drawRoundedRect(self.rect(), 12, 12)
+        painter.setBrush(QColor("white"))
+        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
+
+
+class Segments(QWidget):
+    """A few choices side by side, one of them on, with a pill that slides."""
+
+    chosen = Signal(int)
+
+    def __init__(self, names: Sequence[str]) -> None:
+        super().__init__()
+        self._names, self.index = list(names), 0
+        self.setFixedHeight(30)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(160)
+        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._motion.setStartValue(0.0)
+        self._motion.setEndValue(0.0)
+        self._motion.valueChanged.connect(lambda _value: self.update())
+
+    def set_now(self, index: int) -> None:
+        self.index = index
+        self._motion.stop()
+        self._motion.setStartValue(float(index))
+        self._motion.setEndValue(float(index))
+        self.update()
+
+    def _choose(self, index: int) -> None:
+        if index == self.index or not 0 <= index < len(self._names):
+            return
+        where = float(self._motion.currentValue() or 0.0)
+        self.index = index
+        self._motion.stop()
+        self._motion.setStartValue(where)
+        self._motion.setEndValue(float(index))
+        self._motion.start()
+        self.chosen.emit(index)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._choose(int(event.position().x() * len(self._names) / self.width()))
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
+        if step is None:
+            super().keyPressEvent(event)
+        else:
+            self._choose(self.index + step)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#282b30"))
+        painter.drawRoundedRect(QRectF(self.rect()), 9, 9)
+        each = self.width() / len(self._names)
+        where = self._motion.currentValue()
+        painter.setBrush(QColor("#454b53"))
+        painter.drawRoundedRect(
+            QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 7, 7)
+        for i, name in enumerate(self._names):
+            painter.setPen(QColor("#ffffff" if i == self.index else "#a3abb4"))
+            painter.drawText(QRectF(i * each, 0, each, self.height()),
+                             Qt.AlignmentFlag.AlignCenter, name)

@@ -1,6 +1,7 @@
 """The watch -> record -> suggest -> play loop, free of any window code."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Tuple
@@ -11,14 +12,15 @@ import numpy as np
 
 from . import vision
 from .ai import AiReader
-from .engine import Engine, describe, verdict
+from .engine import STRONGEST, WEAKEST, Engine, describe, verdict
+from .openings import Plan, opening_name
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
-SETTLE = 0.08  # seconds for the arrow to leave the screen before reading again
-ARROW_BEFORE_PLAY = 0.35  # the arrow is shown at least this long before a move
-CONFIRM_WITHIN = 2.0  # an automatic move must appear on the board by then
+SETTLE = 0.2  # seconds for the arrow to fade out before reading again
+ARROW_BEFORE_PLAY = 0.9  # the arrow is shown at least this long before a move
+CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
 LOST_AFTER = 1.5
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
@@ -30,7 +32,8 @@ class Options:
 
 
 class View(Protocol):
-    def show_arrow(self, start: Cell, end: Cell) -> np.ndarray: ...  # returns covered pixels
+    # `gambit` arrows look different. Returns the pixels the arrow covers.
+    def show_arrow(self, start: Cell, end: Cell, gambit: bool) -> np.ndarray: ...
     def hide_arrow(self) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
@@ -41,14 +44,21 @@ class Controller:
         self,
         grab: Callable[[], np.ndarray],
         view: View,
-        play: Callable[[Cell, Cell, Optional[Cell], bool], None],
+        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[None]"],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
         templates: Path,
+        plan: Optional[Plan] = None,
+        holding: Callable[[], bool] = lambda: False,
     ) -> None:
         self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
+        self.plan = plan or Plan()
+        self.holding = holding  # is the mouse button down?
+        self._playing: Optional["Future[None]"] = None
+        self.opening = ""
+        self.event = ""  # what happened last on the board
         self.ai = AiReader()
         # Exact templates, learned only for piece styles the network misreads.
         self.templates = templates
@@ -85,6 +95,7 @@ class Controller:
         self._watched = ""
         self._played_at: Optional[float] = None
         self._attempts = 0
+        self._checked = False
 
     @property
     def lost(self) -> bool:
@@ -103,6 +114,18 @@ class Controller:
             self._hide_arrow(now)
             self._forget_position()
 
+    def think_again(self, now: float) -> None:
+        """Another gambit or another strength was chosen."""
+        self._hide_arrow(now)
+        self._forget_position()
+
+    def set_elo(self, elo: Optional[int], now: float) -> None:
+        """How well the engine should play. None is as well as it can."""
+        elo = elo and max(WEAKEST, min(STRONGEST, elo))
+        if self.engine and elo != self.engine.elo:
+            self.engine.elo = elo
+            self.think_again(now)
+
     def _start_over(self) -> None:
         self.tracker.synced = False
         self._read_frame = None
@@ -112,15 +135,14 @@ class Controller:
 
     def tick(self, now: float) -> bool:
         """Advance once. True if the recorded game changed."""
+        if self._playing is not None and not self._finish_playing(now):
+            return False
         if now < self._quiet_until:
             return False
         frame = cv2.resize(self.grab(), (CELL * 8, CELL * 8), interpolation=cv2.INTER_AREA)
 
         if self._covered is not None:
-            if differs(frame, self._read_frame, self._covered):
-                self._hide_arrow(now)
-            else:
-                self._advise(now)
+            self._watch_through_arrow(frame, now)
             return False
 
         if self._previous is None or differs(frame, self._previous):
@@ -147,12 +169,35 @@ class Controller:
         likely_turn = self.bottom if self._mover is None else not self._mover
         event = self.tracker.observe(self._reading, now, likely_turn)
         if event:
+            self.event = event
             self._forget_position()
+            self._name_opening(event)
         if self._reading == self.tracker.board.piece_map():
             self._advise(now)
         else:
             self._give_up_on_stuck_move(now)
         return bool(event)
+
+    def _watch_through_arrow(self, frame: np.ndarray, now: float) -> None:
+        """Keep the arrow while a piece is picked up; go once a move is played."""
+        if not differs(frame, self._read_frame, self._covered):
+            self._previous = None
+            self._advise(now)
+            return
+        if self.holding():
+            self._previous = None
+            return
+        if self._previous is None or differs(frame, self._previous, self._covered):
+            self._previous, self._still_since = frame, now
+            return
+        self._previous = frame
+        if now - self._still_since < STEADY_FOR:
+            return
+        # Selecting a piece only colours squares. A move always empties one.
+        if vision.piece_left(self._read_frame, frame, self._covered):
+            self._hide_arrow(now)
+        else:
+            self._advise(now)
 
     # ------------------------------------------------------------- reading
 
@@ -201,6 +246,11 @@ class Controller:
             self.bottom, self._oriented = lean >= 0, True
         return clear
 
+    def _name_opening(self, event: str) -> None:
+        name = opening_name(self.tracker.board)
+        if name or event != "moved":  # out of the book, the last name stays
+            self.opening = name
+
     # --------------------------------------------------------- suggestions
 
     def _advise(self, now: float) -> None:
@@ -211,14 +261,23 @@ class Controller:
             self._show_bar(white, result)
             self._say("Game over", {1.0: "White won", 0.0: "Black won"}.get(white, "Draw"))
             return
+        ours = board.turn == self.bottom
+        step = self.plan.next(board) if ours else None
         if self.engine is None:
             self._say("Stockfish is missing", "Press the button to choose it.")
             return
         if self._watched != board.fen():
             self._watched = board.fen()
             self.engine.watch(board)
-        ours = board.turn == self.bottom
         analysis = self.engine.look(board)
+        if analysis:
+            share = self._show_bar(analysis.white_share, analysis.label)
+        weakened = self.engine.elo is not None
+        if step:  # the gambit knows its move, no need to wait
+            self._say(describe(board, step.move),
+                      f"{step.gambit.name}, move {step.number} of {step.total}")
+            self._suggest(step.move, True, True, now)
+            return
         if analysis is None:
             if self.engine.error:
                 self._say("Stockfish stopped working", self.engine.error)
@@ -228,21 +287,30 @@ class Controller:
                 self._say("Their turn")
             return
 
-        share = self._show_bar(analysis.white_share, analysis.label)
         if not ours:
             self._say("Their turn", verdict(share, analysis.label))
             return
+        if weakened and not analysis.final:
+            self._say("Thinking…")  # its real choice comes at the end
+            return
         self._say(describe(board, analysis.move), verdict(share, analysis.label))
+        self._suggest(analysis.move, analysis.final, False, now)
 
+    def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float) -> None:
         if self._played_at is not None:
             if now - self._played_at < CONFIRM_WITHIN:
                 return
+            if not self._checked and self._covered is not None:
+                self._checked = True  # look at the bare board before clicking again
+                self._hide_arrow(now)
+                self._read_frame = None
+                return
             if self._attempts >= 2:
                 self._stop_auto("The move did not go through")
-        if self._covered is None or analysis.move != self.move:
-            self._show_arrow(analysis.move, now)
-        elif (self.options.auto_move and analysis.final
-              and now - self._arrow_since >= ARROW_BEFORE_PLAY):
+        if self._covered is None or move != self.move:
+            self._show_arrow(move, gambit, now)
+        elif (self.options.auto_move and final
+              and now - self._arrow_since >= ARROW_BEFORE_PLAY and not self.holding()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:
@@ -250,9 +318,9 @@ class Controller:
         self.view.show_bar(share, label, self.bottom)
         return share
 
-    def _show_arrow(self, move: chess.Move, now: float) -> None:
+    def _show_arrow(self, move: chess.Move, gambit: bool, now: float) -> None:
         covered = self.view.show_arrow(
-            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom)
+            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom), gambit
         )
         # The old arrow may still be on screen for a moment.
         self._covered = covered if self._covered is None else covered | self._covered
@@ -269,7 +337,6 @@ class Controller:
 
     def _play(self, now: float) -> None:
         move = self.move
-        self._hide_arrow(now)
         start = cell_of(move.from_square, self.bottom)
         end = cell_of(move.to_square, self.bottom)
         promotion = None
@@ -278,12 +345,19 @@ class Controller:
             step = 1 if end[1] == 0 else -1  # the menu opens towards the middle
             promotion = (end[0], end[1] + step * order.index(move.promotion))
         self._attempts += 1
+        self._checked = False
+        # Click first; a site that only takes dragging gets that next.
+        self._playing = self.play(start, end, promotion, self._attempts > 1)
+
+    def _finish_playing(self, now: float) -> bool:
+        """The mouse works in the background. True once it is done."""
+        if not self._playing.done():
+            return False
+        error, self._playing = self._playing.exception(), None
         self._played_at = now
-        try:
-            # Click first; a site that only takes dragging gets that next.
-            self.play(start, end, promotion, self._attempts > 1)
-        except Exception as error:
-            self._stop_auto(str(error) or "The mouse was moved")
+        if error:
+            self._stop_auto(str(error))
+        return True
 
     def _give_up_on_stuck_move(self, now: float) -> None:
         if self._played_at is not None and now - self._played_at > 2 * CONFIRM_WITHIN:

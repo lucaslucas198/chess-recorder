@@ -160,6 +160,36 @@ def silhouette(cell: np.ndarray) -> np.ndarray:
     return filled
 
 
+def piece_left(before: np.ndarray, after: np.ndarray, covered: np.ndarray) -> bool:
+    """True if a piece seen `before` is gone from its square. `covered` pixels don't count.
+
+    A highlight changes the square around a piece, not the piece, so only the
+    pixels of the piece itself are compared.
+    """
+    change = np.abs(after.astype(np.int16) - before).max(axis=2)
+
+    def cells(flat: np.ndarray) -> np.ndarray:
+        return flat.reshape(8, CELL, 8, CELL).swapaxes(1, 2).reshape(64, CELL, CELL)
+
+    for cell, now, changed, under in zip(split_cells(before), split_cells(after),
+                                         cells(change), cells(covered)):
+        contrast = np.abs(cell.astype(np.int16) - _background(cell)).max(axis=2)
+        shape = silhouette(cell)
+        piece = (shape > 0) & ~under
+        strong = piece & (contrast > 60)
+        if strong.sum() >= 25 and (changed[strong] > 30).mean() > 0.5:
+            return True
+        # Little to go on, such as a white pawn under the arrow on a pale
+        # square: does it look more like the empty square than like the piece?
+        around = (cv2.dilate(shape, np.ones((3, 3), np.uint8)) == 0) & ~under
+        if piece.sum() >= 12 and around.sum() >= 12 and changed[piece].mean() > 12:
+            paper = np.median(now[around], axis=0)
+            empty = np.abs(now[piece].astype(np.int16) - paper).max(axis=1).mean()
+            if empty < 0.5 * changed[piece].mean():
+                return True
+    return False
+
+
 class Template(NamedTuple):
     symbol: str
     mask: np.ndarray

@@ -14,3 +14,12 @@ some of the Lichess sets are licensed for non-commercial use only.
    A list of sets as a fourth argument keeps those out, to test on unseen pieces.
 
 Needs `torch onnx numpy opencv-python-headless PySide6`.
+
+## Ratings and openings
+
+- `ratings.py FONTS 9` makes `ratings.onnx`, which reads the opponent's rating.
+  It learns from made-up lines of text in the `.ttf` fonts of that folder; 20
+  open font families from [Fontsource](https://fontsource.org) were used. Needs
+  `torch onnx numpy pillow`.
+- `openings.py CHESS_OPENINGS STOCKFISH` makes `openings.json` from Lichess's
+  opening data. It checks every gambit against that data and scores it.

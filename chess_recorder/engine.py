@@ -20,6 +20,8 @@ COMMON_PATHS = (
 )
 FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
+WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
+WEAKEST, STRONGEST = 1320, 3190  # the ratings Stockfish can play at
 
 
 class Analysis(NamedTuple):
@@ -48,10 +50,11 @@ class Engine:
     def __init__(self, path: str) -> None:
         self.path = path
         self.error = ""
+        self.elo: Optional[int] = None  # None is full strength
         self._wake = threading.Condition()
         self._wanted: Optional[chess.Board] = None
         self._running: Optional[chess.engine.SimpleAnalysisResult] = None
-        self._answer: Optional[tuple] = None  # (fen, Analysis)
+        self._answer: Optional[tuple] = None  # (fen, elo, Analysis)
         self._closed = False
         self._thread = threading.Thread(target=self._work, daemon=True)
         self._thread.start()
@@ -65,8 +68,9 @@ class Engine:
             self._wake.notify()
 
     def look(self, board: chess.Board) -> Optional[Analysis]:
+        """What it found so far. Below full strength, only the bar comes early."""
         answer = self._answer
-        return answer[1] if answer and answer[0] == board.fen() else None
+        return answer[2] if answer and answer[:2] == (board.fen(), self.elo) else None
 
     def close(self) -> None:
         with self._wake:
@@ -119,8 +123,12 @@ class Engine:
     def _analyse(self, process: chess.engine.SimpleEngine, board: chess.Board) -> None:
         if board.is_game_over():
             return
-        fen, started, latest = board.fen(), time.monotonic(), None
-        with process.analysis(board, chess.engine.Limit(time=THINK_TIME)) as analysis:
+        fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
+        if "UCI_Elo" in process.options:
+            process.configure({"UCI_LimitStrength": elo is not None, "UCI_Elo": elo or WEAKEST})
+        limit = chess.engine.Limit(time=WEAK_THINK_TIME if elo else THINK_TIME)
+        chosen = None
+        with process.analysis(board, limit) as analysis:
             with self._wake:
                 if self._wanted is not None or self._closed:
                     return
@@ -134,12 +142,15 @@ class Engine:
                     ):
                         latest = info
                     if latest and time.monotonic() - started >= FIRST_ANSWER:
-                        self._answer = (fen, _analysis(latest, final=False))
+                        self._answer = (fen, elo, _analysis(latest, final=False))
+                if elo:  # the lines show the best move, not the one it settles for
+                    chosen = analysis.wait().move
             finally:
                 with self._wake:
                     self._running = None
         if latest and self._wanted is None:
-            self._answer = (fen, _analysis(latest, final=True))
+            found = _analysis(latest, final=True)
+            self._answer = (fen, elo, found._replace(move=chosen) if chosen else found)
 
 
 def _analysis(info: chess.engine.InfoDict, final: bool) -> Analysis:

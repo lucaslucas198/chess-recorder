@@ -29,6 +29,8 @@ def window(tmp_path, monkeypatch):
     w.timer.stop()
     w.view.arrow.close()
     w.view.bar.close()
+    if w.gambit_window:
+        w.gambit_window.close()
 
 
 @pytest.fixture
@@ -107,3 +109,98 @@ def test_moves_off_the_board(window):
     board = QRect(room.right() - 390, room.top(), 390, 390)
     window._step_aside(board, window.screen())
     assert not window.frameGeometry().intersects(board)
+
+
+class QuietEngine:
+    """Has no opinion. Enough for the parts that don't depend on one."""
+
+    error, elo = "", None
+
+    def watch(self, board):
+        pass
+
+    def look(self, board):
+        return None
+
+    def close(self):
+        pass
+
+
+def test_offers_the_gambits_that_fit(window, run):
+    window.controller.engine = QuietEngine()
+    run(1)
+    assert window.offer.isHidden()  # they have not moved yet
+    for san in ("e4", "c6"):
+        window.capture.board.push_san(san)
+        run(0.6)
+    assert window.offer.text() == "Play Alien Gambit" and not window.offer.isHidden()
+    window.offer.click()
+    run(0.6)
+    assert window.controller.move.uci() == "d2d4" and window.offer.isHidden()
+    assert "Alien Gambit" in window.detail.text()
+    assert app.Window().plan.keys == window.plan.keys  # remembered
+
+
+def test_nothing_is_read_while_gambits_are_picked(window, run):
+    window.controller.engine = QuietEngine()
+    run(1)
+    window.gambits.click()
+    window.capture.board.push_san("e4")
+    run(1)
+    assert window.controller.tracker.moves_text() == "" and window.view.arrow.current is None
+    window.gambit_window.close()
+    run(2)
+    assert window.controller.tracker.moves_text() == "1. e4"
+
+
+def test_the_gambit_window(window):
+    window.gambits.click()
+    picker = window.gambit_window
+    row = next(r for r in picker.rows.values() if r.gambit.name == "Benko Gambit")
+    row.switch.click()
+    assert window.plan.keys == [row.gambit.key] and picker.name.text() == "Benko Gambit"
+    for _ in range(20):
+        picker._advance()  # goes round without falling off the end
+    picker._by_hand(1), picker._by_hand(-1)
+    picker.find.setText("zzz")
+    picker._fill()
+    assert not picker.rows
+
+
+def test_strength(window, run, monkeypatch):
+    engine = window.controller.engine = QuietEngine()
+    run(1)
+    window.level._choose(app.FIXED)
+    window.slider.setValue(180)
+    window._strength_changed()
+    assert engine.elo == 1800 and window.level_text.text() == "1800"
+
+    class Reader:
+        seen = [1523, 1932, 1932, 900, 900]
+
+        def read(self, above, beside, unit):
+            assert above is not None and unit == 50
+            return self.seen.pop(0)
+
+    window._reader = Reader()
+    window.level._choose(app.MATCH)
+    assert engine.elo is None and "Looking" in window.level_text.text()
+
+    def look():
+        window._last_rating = float("-inf")
+        window._look_for_rating(app.time.monotonic())
+        window._reading_rating.result(5)
+        window.strength, before = app.FULL, window.strength  # collect, don't ask again
+        window._look_for_rating(app.time.monotonic())
+        window.strength = before
+        window._apply_strength()
+
+    look(), look()
+    assert engine.elo is None  # two different readings
+    look()
+    assert engine.elo == 1932 and window.level_text.text() == "They are 1932"
+    look(), look()
+    assert engine.elo == 1320 and "lowest is 1320" in window.level_text.text()
+    window.level._choose(app.FULL)
+    assert engine.elo is None
+    assert app.Window().elo == 1800

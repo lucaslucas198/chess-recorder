@@ -1,9 +1,12 @@
 """Runs the whole loop against a pretend chess site and a scripted engine."""
+from concurrent.futures import Future
+
 import chess
 import pytest
 
 from chess_recorder.controller import Controller, Options
 from chess_recorder.engine import Analysis
+from chess_recorder.openings import gambits
 from chess_recorder.overlay import arrow_mask
 from chess_recorder.tracker import GameTracker
 from chess_recorder.vision import square_at
@@ -29,7 +32,8 @@ class Site:
             image[covered] = (255, 140, 20)
         return image
 
-    def show_arrow(self, start, end):
+    def show_arrow(self, start, end, gambit):
+        self.gambit = gambit
         self.arrow = (start, end)
         self.shown.append(self.arrow)
         return arrow_mask(start, end)
@@ -44,19 +48,21 @@ class Site:
         self.bar = None
 
     def play(self, start, end, promotion, drag):
-        assert self.arrow is None, "the arrow must be gone before clicking"
+        done = Future()
+        done.set_result(None)
         self.played.append((start, end, promotion, drag))
         if self.ignore_clicks:
             self.ignore_clicks -= 1
-            return
+            return done
         a, b = (square_at(r * 8 + c, self.bottom) for c, r in (start, end))
         self.board.push(self.board.find_move(a, b))
+        return done
 
 
 class FirstMoveEngine:
     """Always likes the first move in the alphabet; White is a bit better."""
 
-    error, final = "", True
+    error, final, elo = "", True, None
 
     def watch(self, board):
         self.board = board.copy(stack=False)
@@ -263,3 +269,90 @@ def test_joining_as_black_on_whites_turn_sorts_itself_out(make):
     clock.run(3)
     assert controller.tracker.board.turn == chess.BLACK and site.arrow
     assert controller.tracker.board.fen().split()[0] == site.board.fen().split()[0]
+
+
+def test_the_arrow_stays_while_the_piece_is_moved(make):
+    site = Site()
+    controller, clock = make(site)
+    clock.run(1)
+    arrow, plain = site.arrow, site.grab
+
+    def picked_up(empty):
+        """The piece is selected: its square changes color, dots show where it can go."""
+        image = plain()
+        square = image[288:336, 0:48]
+        if empty:
+            square[:] = (90, 200, 200)
+        else:
+            pale = (abs(square.astype(int) - (99, 136, 181)).max(axis=2) < 25)
+            square[pale] = (60, 190, 190)
+        image[210:222, 18:30] = (90, 110, 150)
+        return image
+
+    controller.grab = lambda: picked_up(empty=False)
+    clock.run(2)
+    assert site.arrow == arrow and len(site.shown) == 1  # clicked
+    controller.holding, controller.grab = (lambda: True), (lambda: picked_up(empty=True))
+    clock.run(2)
+    assert site.arrow == arrow and len(site.shown) == 1  # held in the air
+    controller.holding, controller.grab = (lambda: False), plain
+    site.board.push_san("a3")
+    clock.run(0.6)
+    assert site.arrow is None and controller.tracker.moves_text() == "1. a3"
+
+
+def test_auto_play_waits_while_the_mouse_is_held(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True)
+    controller.holding = lambda: True
+    clock.run(3)
+    assert not site.played
+    controller.holding = lambda: False
+    clock.run(1)
+    assert len(site.played) == 1
+
+
+def test_plays_a_gambit_that_is_switched_on(make):
+    site = Site()
+    controller, clock = make(site)
+    alien = next(g for g in gambits() if g.name == "Alien Gambit")
+    controller.plan.set(alien.key, True)
+    controller.think_again(clock.now)
+    for ours, theirs in (("e4", "c6"), ("d4", "d5"), ("Nc3", "dxe4"), ("Nxe4", "Nf6"),
+                         ("Ng5", "h6"), ("Nxf7", "Kxf7")):
+        clock.run(0.7)
+        move = site.board.parse_san(ours)
+        assert controller.move == move and site.gambit
+        assert controller.detail.startswith("Alien Gambit, move")
+        site.board.push(move)
+        clock.run(0.7)
+        site.board.push_san(theirs)
+    clock.run(0.7)
+    assert not site.gambit and site.arrow  # past the gambit, Stockfish takes over
+    assert controller.opening == "Caro-Kann Defense: Alien Gambit"
+
+
+def test_leaves_the_gambit_when_they_play_something_else(make):
+    site = Site()
+    controller, clock = make(site)
+    controller.plan.set(next(g for g in gambits() if g.name == "Alien Gambit").key, True)
+    clock.run(0.6)
+    assert site.gambit
+    site.board.push_san("e4")
+    clock.run(0.6)
+    site.board.push_san("e5")
+    clock.run(0.6)
+    assert site.arrow and not site.gambit
+
+
+def test_a_weaker_engine_waits_for_its_real_choice(make):
+    site = Site()
+    controller, clock = make(site)
+    controller.engine.final = False
+    controller.set_elo(800, clock.now)
+    assert controller.engine.elo == 1320
+    clock.run(1)
+    assert site.arrow is None and site.bar
+    controller.engine.final = True
+    clock.run(0.3)
+    assert site.arrow

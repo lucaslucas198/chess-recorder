@@ -2,31 +2,35 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import chess
 import chess.svg
 import numpy as np
-from PySide6.QtCore import (
-    QByteArray, QEasingCurve, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation,
-)
-from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPainter, QScreen
+from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QScreen
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QFileDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
-    QVBoxLayout, QWidget,
+    QApplication, QFileDialog, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QProxyStyle, QPushButton,
+    QSlider, QStyle, QVBoxLayout, QWidget,
 )
 
-from . import permissions
+from . import focus, permissions
 from .controller import Controller, Options
-from .engine import ROOT, Engine, find_engine
+from .engine import ROOT, STRONGEST, WEAKEST, Engine, find_engine
+from .gambits import THUMB, GambitWindow, thumbnail
+from .openings import Gambit, Plan
 from .overlay import AreaPicker, ArrowOverlay, EvalBar, arrow_mask
-from .screen import Capture, Mouse, MouseTaken, to_logical, to_native
+from .rating import RatingReader, strips
+from .screen import Capture, Mouse, MouseTaken, button_down, to_logical, to_native
 from .tracker import GameTracker
 from .vision import Rect, find_board
+from .widgets import Segments, Switch
 
 SETTINGS = ROOT / "data" / "settings.json"
 TEMPLATES = ROOT / "data" / "learned.npz"
@@ -34,6 +38,9 @@ GAMES = ROOT / "games"
 TICK_MS = 40
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
+FOCUS_EVERY = 0.4
+RATING_EVERY = 2.0
+FULL, MATCH, FIXED = range(3)  # how strong the engine plays
 
 STYLE = """
 #window { background: #1d1f23; }
@@ -42,12 +49,32 @@ QWidget { color: #f1f3f5; font-size: 13px; }
 #icon { background: #e4dfd2; border-radius: 10px; }
 #title { font-size: 20px; font-weight: 700; }
 #detail { color: #a3abb4; }
+#opening { color: #f5a742; font-size: 12px; }
+#name { font-weight: 600; }
+#row { background: #282b30; border-radius: 12px; border: 1px solid transparent; }
+#row:hover { background: #2e3238; }
+#row[selected="true"] { border: 1px solid #2578ff; }
+#list { background: transparent; }
+QScrollArea { background: transparent; border: none; }
+QScrollBar:vertical { background: transparent; width: 8px; }
+QScrollBar::handle:vertical { background: #454b53; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QLineEdit { background: #282b30; border: 1px solid #393e45; border-radius: 10px; padding: 8px 10px; }
+QSlider::groove:horizontal { height: 4px; background: #393e45; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #2578ff; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #ffffff; }
+QLineEdit:focus { border: 1px solid #2578ff; }
 QPushButton { background: transparent; color: #a3abb4; border: none; border-radius: 8px;
   padding: 7px 10px; }
 QPushButton:hover { background: #2e3238; color: #f1f3f5; }
 QPushButton:pressed { background: #26292e; }
 QPushButton#main { background: #2578ff; color: white; font-weight: 600; }
 QPushButton#main:hover { background: #3d88ff; }
+QPushButton#offer { background: #4a3517; color: #ffc97a; font-weight: 600; }
+QPushButton#offer:hover { background: #5c421d; }
+QMenu { background: #282b30; border: 1px solid #393e45; border-radius: 10px; padding: 6px; }
+QMenu::item { padding: 6px 14px 6px 10px; border-radius: 8px; }
+QMenu::item:selected { background: #393e45; }
 QPushButton#soft { background: #2e3238; color: #f1f3f5; }
 QPushButton#soft:hover { background: #393e45; }
 QPlainTextEdit { background: #282b30; border: none; border-radius: 10px; padding: 6px 8px; }
@@ -65,67 +92,53 @@ class ScreenView:
         self.arrow.setGeometry(board)
         self.bar.place(board, screen)
 
-    def show_arrow(self, start, end) -> np.ndarray:
-        self.arrow.show_arrow(start, end)
+    def show_arrow(self, start, end, gambit: bool) -> np.ndarray:
+        self.arrow.show_arrow(start, end, gambit)
         return arrow_mask(start, end)
 
     def hide_arrow(self) -> None:
-        self.arrow.hide()
+        self.arrow.fade_out()
 
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None:
         self.bar.show_share(bottom_share, label, bottom)
 
     def hide_bar(self) -> None:
-        self.bar.hide()
+        self.bar.clear()
 
 
-class Switch(QAbstractButton):
-    """A sliding on/off switch."""
+class _BigIcons(QProxyStyle):
+    """Menu pictures big enough to see the position."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._motion = QVariantAnimation(self)
-        self._motion.setDuration(140)
-        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._motion.setStartValue(0.0)
-        self._motion.setEndValue(0.0)
-        self._motion.valueChanged.connect(lambda _value: self.update())
-        self.toggled.connect(self._slide)
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(42, 24)
-
-    def _slide(self, on: bool) -> None:
-        now = float(self._motion.currentValue())
-        self._motion.stop()
-        self._motion.setStartValue(now)
-        self._motion.setEndValue(1.0 if on else 0.0)
-        self._motion.start()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        at = float(self._motion.currentValue())
-        off, on = QColor("#454b53"), QColor("#2578ff")
-        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
-                                  zip(off.getRgb()[:3], on.getRgb()[:3]))))
-        painter.drawRoundedRect(self.rect(), 12, 12)
-        painter.setBrush(QColor("white"))
-        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
+    def pixelMetric(self, metric, option=None, widget=None) -> int:  # noqa: N802
+        if metric == QStyle.PixelMetric.PM_SmallIconSize:
+            return THUMB
+        return super().pixelMetric(metric, option, widget)
 
 
 class Window(QWidget):
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle("Chess Recorder")
-        self.engine_path = self._load_engine_path()
+        saved = self._load_settings()
+        self.engine_path = str(saved.get("engine", ""))
+        keys = saved.get("gambits", [])
+        self.plan = Plan([str(k) for k in keys] if isinstance(keys, list) else [])
         self.options = Options()  # auto-play is switched on by hand, every time
 
         self.capture = Capture()
         self.mouse: Optional[Mouse] = None
+        self._hands = ThreadPoolExecutor(max_workers=1)  # the mouse, so the window stays smooth
+        self.gambit_window: Optional[GambitWindow] = None
+        self._last_focus = 0.0
+        self.strength = saved.get("strength") if saved.get("strength") in (MATCH, FIXED) else FULL
+        elo = saved.get("elo")
+        self.elo = max(WEAKEST, min(STRONGEST, elo)) if isinstance(elo, int) else 1600
+        self.opponent: Optional[int] = None  # their rating, once it was read twice
+        self._reader: Optional[RatingReader] = None
+        self._reading_rating: Optional["Future[Optional[int]]"] = None
+        self._seen_rating: Optional[int] = None
+        self._last_rating = float("-inf")
+        self._eyes = ThreadPoolExecutor(max_workers=1)
         self.view = ScreenView()
         self.area: Optional[QRectF] = None  # the board, in native coordinates
         self.picked_by_hand = False
@@ -138,8 +151,10 @@ class Window(QWidget):
         self.controller = Controller(
             self._grab_board, self.view, self._play_on_screen,
             Engine(path) if path else None, GameTracker(GAMES), self.options, TEMPLATES,
+            self.plan, button_down,
         )
         self._build()
+        self._apply_strength()
         self._look_for_board()
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -157,11 +172,13 @@ class Window(QWidget):
     # -------------------------------------------------------------- layout
 
     def _build(self) -> None:
-        def button(text: str, action, name: str = "") -> QPushButton:
+        def button(text: str, action, name: str = "", opens: bool = False) -> QPushButton:
             widget = QPushButton(text)
             widget.setObjectName(name)
             widget.setCursor(Qt.CursorShape.PointingHandCursor)
             widget.clicked.connect(lambda _checked=False: action())
+            if not opens:  # after a click here, the browser should stay in front
+                widget.clicked.connect(lambda _checked=False: focus.give_back())
             return widget
 
         def label(name: str, height: int) -> QLabel:
@@ -193,7 +210,13 @@ class Window(QWidget):
         words.setSpacing(2)
         words.addWidget(self.title)
         words.addWidget(self.detail)
-        self.fix = button("", self._fix, "main")
+        self.opening = label("opening", 18)
+        self.opening.setWordWrap(False)
+        self.opening.hide()
+        self.offered: List[Gambit] = []
+        self.offer = button("", self._take_offer, "offer")
+        self.offer.hide()
+        self.fix = button("", self._fix, "main", opens=True)
         self.fix.hide()
         card = QWidget()
         card.setObjectName("card")
@@ -206,6 +229,8 @@ class Window(QWidget):
         top.addWidget(self.icon)
         top.addLayout(words, 1)
         inside.addLayout(top)
+        inside.addWidget(self.opening)
+        inside.addWidget(self.offer)
         inside.addWidget(self.fix)
 
         # One switch and one quiet row of buttons.
@@ -217,8 +242,29 @@ class Window(QWidget):
         auto_row.setContentsMargins(4, 0, 4, 0)
         auto_row.addWidget(QLabel("Auto-play"), 1)
         auto_row.addWidget(self.auto)
+        self.level = Segments(("Full", "Match them", "Set Elo"))
+        self.level.setToolTip("How strong the engine plays.\n"
+                              "Match them: reads your opponent's rating next to the board.")
+        self.level.set_now(self.strength)
+        self.level.chosen.connect(self._strength_chosen)
+        self.level_text = QLabel()
+        self.level_text.setObjectName("detail")
+        level_row = QHBoxLayout()
+        level_row.setContentsMargins(4, 0, 4, 0)
+        level_row.addWidget(QLabel("Strength"), 1)
+        level_row.addWidget(self.level_text)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(WEAKEST // 10, STRONGEST // 10)
+        self.slider.setPageStep(10)
+        self.slider.setValue(self.elo // 10)
+        self.slider.valueChanged.connect(self._elo_moved)
+        self._elo_settled = QTimer(self)  # not a new search for every step of the slider
+        self._elo_settled.setSingleShot(True)
+        self._elo_settled.setInterval(250)
+        self._elo_settled.timeout.connect(self._strength_changed)
+        self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
-        self.select = button("Select board", self._pick)
+        self.select = button("Select board by hand", self._pick, "soft", opens=True)
         self.more = button("More", self._toggle_more)
 
         # Under More: the recorded game, and two corrections.
@@ -232,9 +278,10 @@ class Window(QWidget):
         below.setSpacing(6)
         below.addWidget(self.moves)
         below.addLayout(row(button("Copy game", self._copy, "soft"),
-                            button("Saved games", self._open_games, "soft")))
+                            button("Saved games", self._open_games, "soft", opens=True)))
         below.addLayout(row(button("Wrong color", self._wrong_side, "soft"),
                             button("Wrong turn", self._wrong_turn, "soft")))
+        below.addWidget(self.select)
         self.extras.hide()
 
         layout = QVBoxLayout(self)
@@ -243,7 +290,10 @@ class Window(QWidget):
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
         layout.addWidget(card)
         layout.addLayout(auto_row)
-        layout.addLayout(row(self.pause, self.select, self.more, spacing=2))
+        layout.addLayout(level_row)
+        layout.addWidget(self.level)
+        layout.addWidget(self.slider)
+        layout.addLayout(row(self.gambits, self.pause, self.more, spacing=2))
         layout.addWidget(self.extras)
 
     def _toggle_more(self) -> None:
@@ -257,7 +307,7 @@ class Window(QWidget):
             self.title.setStyleSheet("font-size: 16px;" if len(title) > 16 else "")
             self.detail.setText(detail)
             # Instructions need more room than a verdict.
-            self.detail.setFixedHeight(20 if len(detail) < 27 else 70)
+            self.detail.setFixedHeight(20 if len(detail) < 29 else 38 if len(detail) < 52 else 72)
             self.fix.setText(fix)
             self.fix.setVisible(bool(fix))
         if piece != self._icon or not self._icon:
@@ -269,11 +319,84 @@ class Window(QWidget):
     # ------------------------------------------------------------ settings
 
     @staticmethod
-    def _load_engine_path() -> str:
+    def _load_settings() -> dict:
         try:
-            return str(json.loads(SETTINGS.read_text(encoding="utf-8")).get("engine", ""))
-        except (OSError, ValueError, AttributeError):
-            return ""
+            data = json.loads(SETTINGS.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_settings(self) -> None:
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS.write_text(json.dumps({
+            "engine": self.engine_path, "gambits": self.plan.keys,
+            "strength": self.strength, "elo": self.elo,
+        }), encoding="utf-8")
+
+    # ------------------------------------------------------------ strength
+
+    def _strength_chosen(self, choice: int) -> None:
+        self.strength = choice
+        self._last_rating = float("-inf")
+        self._strength_changed()
+        focus.give_back()
+
+    def _elo_moved(self, tens: int) -> None:
+        self.elo = tens * 10
+        self.level_text.setText(str(self.elo))
+        self._elo_settled.start()
+
+    def _strength_changed(self) -> None:
+        self._save_settings()
+        self._apply_strength()
+
+    def _apply_strength(self) -> None:
+        elo, text = None, "Full power"
+        if self.strength == FIXED:
+            elo, text = self.elo, str(self.elo)
+        elif self.strength == MATCH and self.opponent is None:
+            text = "Looking for their rating…"
+        elif self.strength == MATCH:
+            elo, text = self.opponent, f"They are {self.opponent}"
+            if self.opponent < WEAKEST:
+                text += f", lowest is {WEAKEST}"
+        self.level_text.setText(text)
+        self.slider.setVisible(self.strength == FIXED)
+        self.controller.set_elo(elo, time.monotonic())
+
+    def _look_for_rating(self, now: float) -> None:
+        """Reads the opponent's rating every now and then, off to the side."""
+        if self._reading_rating is not None:
+            if not self._reading_rating.done():
+                return
+            job, self._reading_rating = self._reading_rating, None
+            found = None if job.exception() else job.result()
+            if found is not None and found == self._seen_rating and found != self.opponent:
+                self.opponent = found  # read twice in a row, so it isn't a passing glitch
+                self._apply_strength()
+            self._seen_rating = found
+        if self.strength != MATCH or now - self._last_rating < RATING_EVERY:
+            return
+        self._last_rating = now
+        screen = to_native(QRectF(self.board_screen.geometry()), self.board_screen)
+        a = self.area
+        places = strips(a.x(), a.y(), a.width(),
+                        (screen.x(), screen.y(), screen.width(), screen.height()))
+        shots = [place and self.capture.grab(*place) for place in places]
+
+        def work() -> Optional[int]:
+            if self._reader is None:
+                self._reader = RatingReader()
+            if permissions.MAC:
+                try:
+                    shots[:] = [place and self.capture.grab_sharp(*place) for place in places]
+                except Exception:
+                    pass  # the ordinary pictures will do
+            picture = next((i, p) for i, p in enumerate(shots) if p is not None)
+            scale = picture[1].shape[1] / places[picture[0]][2]
+            return self._reader.read(*shots, a.width() / 8 * scale)
+
+        self._reading_rating = self._eyes.submit(work)
 
     # ------------------------------------------------------ finding a board
 
@@ -281,7 +404,7 @@ class Window(QWidget):
         self.area, self.picked_by_hand = None, False
         self.controller.reset_view()
         if permissions.can_see_screen():
-            self._say("Open a chess board", "I'll find it by myself.")
+            self._say("Open a chess board", "I'll find it by myself.", fix="Select it by hand")
         else:
             self._say("One permission", "Turn on Screen Recording for Terminal, then quit "
                       "Terminal and start me again.", fix="Open settings")
@@ -297,7 +420,7 @@ class Window(QWidget):
         return None
 
     def _use(self, area: QRectF, screen: QScreen, by_hand: bool) -> None:
-        self.area, self.picked_by_hand = area, by_hand
+        self.area, self.picked_by_hand, self.board_screen = area, by_hand, screen
         place = to_logical(area, screen).toRect()
         self.view.place(place, screen.geometry())
         self.controller.reset_view()
@@ -363,10 +486,14 @@ class Window(QWidget):
         return self.capture.grab(a.x(), a.y(), a.width(), a.height())
 
     def _tick(self) -> None:
-        if self.paused:
+        now = time.monotonic()
+        if now - self._last_focus > FOCUS_EVERY:
+            self._last_focus = now
+            focus.remember()
+        if self.paused or (self.gambit_window and self.gambit_window.isVisible()):
             return
         try:
-            self._step(time.monotonic())
+            self._step(now)
         except Exception as error:
             self._toggle(paused=True)
             self._say("Something went wrong", str(error))
@@ -385,6 +512,11 @@ class Window(QWidget):
                 return
         if changed:
             self._refresh()
+            if self.controller.event == "new game":
+                self.opponent = self._seen_rating = None
+                self._last_rating = float("-inf")
+                self._apply_strength()
+        self._look_for_rating(now)
         if self.auto.isChecked() and not self.options.auto_move:
             self.auto.setChecked(False)
         self._show_state()
@@ -399,6 +531,15 @@ class Window(QWidget):
             piece = man.symbol() if man else ""
         self._say(c.title, c.auto_problem or c.detail, piece,
                   "" if c.engine else "Choose Stockfish")
+        board = c.tracker.board
+        self._offer([] if c.lost or not c.engine or board.turn != c.bottom
+                    or self.plan.next(board) else self.plan.offers(board))
+        name = "" if c.lost else c.opening
+        if name != self.opening.toolTip():
+            self.opening.setToolTip(name)
+            self.opening.setText(self.opening.fontMetrics().elidedText(
+                name, Qt.TextElideMode.ElideRight, 240))
+            self.opening.setVisible(bool(name))
 
     def _follow_board(self) -> bool:
         """The page may have been scrolled or closed. False if the board is gone."""
@@ -412,7 +553,7 @@ class Window(QWidget):
             self._use(*board, by_hand=False)
         return True
 
-    def _play_on_screen(self, start, end, promotion, drag: bool) -> None:
+    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[None]":
         if self.mouse is None:
             self.mouse = Mouse()
         unit = self.area.width() / 8
@@ -420,10 +561,17 @@ class Window(QWidget):
         def point(cell):
             return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
 
-        try:
-            self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
-        except MouseTaken:
-            raise RuntimeError("You moved the mouse") from None
+        was_in_front = focus.give_back()
+
+        def work() -> None:
+            if was_in_front:
+                time.sleep(0.25)  # until the browser is really in front
+            try:
+                self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
+            except MouseTaken:
+                raise RuntimeError("You moved the mouse") from None
+
+        return self._hands.submit(work)
 
     # ------------------------------------------------------------- buttons
 
@@ -435,6 +583,57 @@ class Window(QWidget):
         self.options.auto_move = on
         if on:
             self.controller.auto_problem = ""
+            focus.give_back()
+
+    def _open_gambits(self) -> None:
+        if self.gambit_window is None:
+            self.gambit_window = GambitWindow(self.plan, self._gambits_changed,
+                                              self._gambits_closed, STYLE)
+        # Its little board must not be taken for the real one.
+        self.controller.reset_view()
+        self._say("Pick your gambits", "Close that window to go on.")
+        self._offer([])
+        window = self.gambit_window
+        room = self.screen().availableGeometry()
+        window.move(room.center() - window.rect().center())
+        window.show()
+        window.activateWindow()
+
+    def _gambits_closed(self) -> None:
+        self._say("Reading the board…")
+        focus.give_back()
+
+    def _offer(self, found: List[Gambit]) -> None:
+        """One button for the gambits that fit the position."""
+        if found == self.offered:
+            return
+        self.offered = found
+        self.offer.setText(f"Play {found[0].name}" if len(found) == 1
+                           else f"{len(found)} gambits fit here")
+        self.offer.setVisible(bool(found))
+
+    def _take_offer(self) -> None:
+        found = self.offered
+        if len(found) == 1:
+            self._start_gambit(found[0])
+        elif found:
+            menu = QMenu(self)
+            menu.setStyle(_BigIcons())
+            for gambit in found:
+                action = menu.addAction(QIcon(thumbnail(gambit)),
+                                        f"{gambit.name}  ·  {gambit.rating}")
+                action.triggered.connect(lambda _on=False, g=gambit: self._start_gambit(g))
+            menu.exec(QCursor.pos())
+        focus.give_back()
+
+    def _start_gambit(self, gambit: Gambit) -> None:
+        self.plan.set(gambit.key, True)
+        self._offer([])
+        self._gambits_changed()
+
+    def _gambits_changed(self) -> None:
+        self._save_settings()
+        self.controller.think_again(time.monotonic())
 
     def _wrong_side(self) -> None:
         self.controller.swap_side(time.monotonic())
@@ -443,8 +642,10 @@ class Window(QWidget):
         self.controller.swap_turn(time.monotonic())
 
     def _fix(self) -> None:
-        if self.controller.engine:
+        if not permissions.can_see_screen():
             QDesktopServices.openUrl(QUrl(permissions.SCREEN_SETTINGS))
+        elif self.area is None:
+            self._pick()
         else:
             self._choose_engine()
 
@@ -454,8 +655,8 @@ class Window(QWidget):
             return
         self.engine_path = path
         self.controller.engine = Engine(path)
-        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS.write_text(json.dumps({"engine": path}), encoding="utf-8")
+        self._apply_strength()
+        self._save_settings()
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.controller.tracker.pgn())
@@ -474,6 +675,8 @@ class Window(QWidget):
         self.timer.stop()
         self.view.arrow.close()
         self.view.bar.close()
+        if self.gambit_window:
+            self.gambit_window.close()
         if self.controller.engine:
             self.controller.engine.close()
         event.accept()
@@ -485,6 +688,8 @@ def _board_area(board: Rect, searched: QRectF) -> QRectF:
 
 
 def main() -> int:
+    # Qt would otherwise pull this app in front of the browser on a Mac.
+    os.environ.setdefault("QT_MAC_SET_RAISE_PROCESS", "0")
     app = QApplication(sys.argv)
     app.setApplicationName("Chess Recorder")
     app.setQuitOnLastWindowClosed(False)  # the window hides while an area is picked

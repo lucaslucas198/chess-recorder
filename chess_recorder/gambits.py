@@ -1,0 +1,277 @@
+"""The window for picking gambits: a list, and a board that plays them through."""
+from __future__ import annotations
+
+from typing import Callable, Dict, List, Optional
+
+import chess
+import chess.svg
+from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtSvgWidgets import QSvgWidget
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+)
+
+from .openings import Gambit, Plan, search
+from .widgets import Switch
+
+THUMB = 58
+STEP_MS = 900  # the board plays the line at this pace
+BOARD_COLOURS = {
+    "square light": "#ebecd0", "square dark": "#739552",
+    "square light lastmove": "#f5f682", "square dark lastmove": "#b9ca43",
+}
+RATING_COLOURS = {"Sound": "#3fb950", "Tricky": "#f0a020", "Risky": "#f0605a"}
+
+
+def board_svg(board: chess.Board, white: bool, arrow: Optional[chess.Move] = None) -> QByteArray:
+    arrows = [chess.svg.Arrow(arrow.from_square, arrow.to_square, color="#f76707")] if (
+        arrow and hasattr(chess.svg, "Arrow")) else (
+        [(arrow.from_square, arrow.to_square)] if arrow else [])
+    return QByteArray(chess.svg.board(
+        board, orientation=white, coordinates=False, colors=BOARD_COLOURS, arrows=arrows,
+        lastmove=board.peek() if board.move_stack else None,
+    ).encode())
+
+
+def position(gambit: Gambit, plies: Optional[int] = None) -> chess.Board:
+    board = chess.Board()
+    for uci in gambit.moves[:plies]:
+        board.push_uci(uci)
+    return board
+
+
+def numbered(gambit: Gambit) -> str:
+    parts: List[str] = []
+    for ply, san in enumerate(gambit.sans()):
+        parts.append(f"{ply // 2 + 1}. {san}" if ply % 2 == 0 else san)
+    return " ".join(parts)
+
+
+_thumbnails: Dict[str, QPixmap] = {}
+
+
+def thumbnail(gambit: Gambit) -> QPixmap:
+    if gambit.key in _thumbnails:
+        return _thumbnails[gambit.key]
+    ratio = 2
+    pixmap = QPixmap(THUMB * ratio, THUMB * ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    QSvgRenderer(board_svg(position(gambit), gambit.white)).render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    _thumbnails[gambit.key] = pixmap
+    return pixmap
+
+
+class Row(QFrame):
+    """One gambit in the list: a picture, its name, and a switch."""
+
+    def __init__(self, gambit: Gambit, on: bool, chosen: Callable, switched: Callable) -> None:
+        super().__init__()
+        self.gambit, self._chosen = gambit, chosen
+        self.setObjectName("row")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.picture = QLabel()
+        self.picture.setFixedSize(THUMB, THUMB)
+        self.picture.setPixmap(thumbnail(gambit))
+        name = QLabel(gambit.name)
+        name.setObjectName("name")
+        name.setWordWrap(True)
+        side = "White" if gambit.white else "Black"
+        about = QLabel(f"{side}, against {gambit.against}" if gambit.against else side)
+        about.setObjectName("detail")
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addStretch()
+        words.addWidget(name)
+        words.addWidget(about)
+        words.addStretch()
+        self.switch = Switch()
+        self.switch.set_now(on)
+        self.switch.toggled.connect(lambda value: switched(gambit, value))
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 8, 12, 8)
+        layout.setSpacing(12)
+        layout.addWidget(self.picture)
+        layout.addLayout(words, 1)
+        layout.addWidget(self.switch)
+
+    def mark(self, selected: bool) -> None:
+        self.setProperty("selected", selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, _event) -> None:  # noqa: N802
+        self._chosen(self.gambit)
+
+
+class GambitWindow(QWidget):
+    def __init__(self, plan: Plan, changed: Callable[[], None], closed: Callable[[], None],
+                 style: str) -> None:
+        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
+        self.plan, self._changed, self._closed = plan, changed, closed
+        self.rows: Dict[str, Row] = {}
+        self.gambit: Optional[Gambit] = None
+        self._ply = 0
+        self.setWindowTitle("Gambits")
+        self.setObjectName("window")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(style)
+        self.resize(800, 580)
+
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("Search all openings")
+        self.find.setClearButtonEnabled(True)
+        self._typing = QTimer(self)
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(180)
+        self._typing.timeout.connect(self._fill)
+        self.find.textChanged.connect(lambda _text: self._typing.start())
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        left = QVBoxLayout()
+        left.setSpacing(10)
+        left.addWidget(self.find)
+        left.addWidget(self.scroll, 1)
+
+        self.name = QLabel()
+        self.name.setObjectName("title")
+        self.name.setWordWrap(True)
+        self.facts = QLabel()
+        self.facts.setTextFormat(Qt.TextFormat.RichText)
+        self.board = QSvgWidget()
+        self.board.setFixedSize(340, 340)
+        self.back, self.pause, self.forward = QPushButton("‹"), QPushButton("Pause"), QPushButton("›")
+        self.back.setAccessibleName("Previous move")
+        self.forward.setAccessibleName("Next move")
+        steps = QHBoxLayout()
+        steps.setSpacing(6)
+        for button, action in ((self.back, lambda: self._by_hand(-1)), (self.pause, self._pause),
+                               (self.forward, lambda: self._by_hand(1))):
+            button.setObjectName("soft")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, act=action: act())
+            steps.addWidget(button, 2 if button is self.pause else 1)
+        self.idea, self.line = QLabel(), QLabel()
+        for label in (self.idea, self.line):
+            label.setWordWrap(True)
+        self.line.setObjectName("detail")
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        for widget in (self.name, self.facts, self.board):
+            right.addWidget(widget)
+        right.addLayout(steps)
+        right.addWidget(self.idea)
+        right.addWidget(self.line)
+        right.addStretch()
+        side = QWidget()
+        side.setFixedWidth(340)
+        side.setLayout(right)
+        right.setContentsMargins(0, 0, 0, 0)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(18)
+        layout.addLayout(left, 1)
+        layout.addWidget(side)
+        self._play = QTimer(self)
+        self._play.setInterval(STEP_MS)
+        self._play.timeout.connect(self._advance)
+        self._fill()
+
+    # ---------------------------------------------------------------- list
+
+    def _fill(self) -> None:
+        found = search(self.find.text())
+        if not self.find.text().strip():  # the ones that are on come first
+            on = [Plan._find(key) for key in reversed(self.plan.keys)]
+            found = on + [g for g in found if g.key not in self.plan.keys]
+        body = QWidget()
+        body.setObjectName("list")
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 6, 0)
+        column.setSpacing(6)
+        self.rows = {}
+        for gambit in found:
+            row = Row(gambit, gambit.key in self.plan.keys, self.choose, self._switched)
+            self.rows[gambit.key] = row
+            column.addWidget(row)
+        if not found:
+            nothing = QLabel("No opening has that name.")
+            nothing.setObjectName("detail")
+            column.addWidget(nothing)
+        column.addStretch()
+        self.scroll.setWidget(body)
+        if found:
+            self.choose(found[0])
+
+    def _switched(self, gambit: Gambit, on: bool) -> None:
+        self.plan.set(gambit.key, on)
+        self.choose(gambit)
+        self._changed()
+
+    # -------------------------------------------------------------- detail
+
+    def choose(self, gambit: Gambit) -> None:
+        for key, row in self.rows.items():
+            row.mark(key == gambit.key)
+        if self.gambit and self.gambit.key == gambit.key:
+            return
+        self.gambit, self._ply = gambit, 0
+        self.name.setText(gambit.name)
+        facts = f"You play {'White' if gambit.white else 'Black'}"
+        if gambit.rating:
+            facts += (f" &nbsp;·&nbsp; <span style='color:{RATING_COLOURS[gambit.rating]}'>"
+                      f"{gambit.rating}</span> ({gambit.score:+.1f})")
+        self.facts.setText(facts)
+        self.facts.setToolTip("Stockfish's score for you once the gambit is played, in pawns.")
+        self.idea.setText(gambit.idea)
+        self.line.setText(numbered(gambit))
+        self._draw()
+        self._resume()
+
+    def _draw(self) -> None:
+        board = position(self.gambit, self._ply)
+        coming = None
+        if self._ply < len(self.gambit.moves) and board.turn == self.gambit.white:
+            coming = chess.Move.from_uci(self.gambit.moves[self._ply])
+        self.board.load(board_svg(board, self.gambit.white, coming))
+
+    def _advance(self) -> None:
+        if self._ply >= len(self.gambit.moves) + 2:  # rests on the last position a while
+            self._ply = 0
+        else:
+            self._ply += 1
+        self._draw()
+
+    def _by_hand(self, step: int) -> None:
+        self._stop()
+        self._ply = min(len(self.gambit.moves), max(0, min(self._ply, len(self.gambit.moves)) + step))
+        self._draw()
+
+    def _pause(self) -> None:
+        self._stop() if self._play.isActive() else self._resume()
+
+    def _stop(self) -> None:
+        self._play.stop()
+        self.pause.setText("Play")
+
+    def _resume(self) -> None:
+        self.pause.setText("Pause")
+        if self.isVisible():
+            self._play.start()
+
+    def showEvent(self, _event) -> None:  # noqa: N802
+        self._resume()
+
+    def hideEvent(self, _event) -> None:  # noqa: N802
+        self._play.stop()
+        self._closed()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()

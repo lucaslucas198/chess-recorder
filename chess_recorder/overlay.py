@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Optional, Tuple
+from typing import Callable, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -15,8 +15,10 @@ from PySide6.QtWidgets import QWidget
 from .vision import CELL
 
 Cell = Tuple[int, int]
-BLUE = QColor(37, 120, 255)
-DRAW_MS = 170  # the arrow grows from the piece to its target
+BLUE = (QColor(76, 194, 255), QColor(37, 120, 255))  # Stockfish's move, tail to tip
+GOLD = (QColor(255, 196, 61), QColor(247, 103, 7))  # a gambit's move
+DRAW_MS = 420  # the piece lights up, then the arrow grows out of it
+FADE_MS = 130
 HEAD_WIDTH = 0.50  # in squares, as are the other sizes
 HEAD_LENGTH = 0.40
 SHAFT_WIDTH = 0.17
@@ -74,24 +76,44 @@ def _arrow_shape(unit: float, start: Cell, end: Cell, progress: float) -> QPaint
     return _stroke(shaft, SHAFT_WIDTH * unit).united(head).simplified()
 
 
+def _part(progress: float, begin: float, finish: float) -> float:
+    """How far one stage of the animation is, eased, from 0 to 1."""
+    t = min(1.0, max(0.0, (progress - begin) / (finish - begin)))
+    return t * t * (3 - 2 * t)
+
+
+def _frame(painter: QPainter, unit: float, cell: Cell, colour: QColor, strength: float,
+           glow: bool) -> None:
+    """A rounded frame just inside a square. Leaves the middle, and the piece, clear."""
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    lines = [(0.085, QColor(255, 255, 255), 150), (0.045, colour, 255)]
+    if glow:
+        lines = [(0.26, colour, 34), (0.19, colour, 50), (0.13, colour, 80)] + lines
+    for width, ink, alpha in lines:
+        inset = unit * max(0.055, width / 2)
+        area = QRectF(cell[0] * unit + inset, cell[1] * unit + inset,
+                      unit - 2 * inset, unit - 2 * inset)
+        ink = QColor(ink)
+        ink.setAlphaF(alpha / 255 * strength)
+        painter.setPen(QPen(ink, unit * width))
+        painter.drawRoundedRect(area, unit * 0.12, unit * 0.12)
+
+
 def paint_arrow(
-    painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0
+    painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
+    colours: Tuple[QColor, QColor] = BLUE,
 ) -> None:
     unit = side / 8
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
+    _frame(painter, unit, start, colours[0], _part(progress, 0, 0.35), glow=True)
+    _frame(painter, unit, end, colours[1], _part(progress, 0.7, 1), glow=False)
+    grown = _part(progress, 0.25, 0.95)
+    if grown == 0:
+        return
 
-    # The target square gets a rounded frame that fades in with the arrow.
-    inset = unit * 0.055
-    frame = QRectF(end[0] * unit + inset, end[1] * unit + inset, unit - 2 * inset, unit - 2 * inset)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for width, alpha in ((0.085, 150), (0.045, 255)):
-        colour = QColor(255, 255, 255) if width > 0.05 else QColor(BLUE)
-        colour.setAlphaF(alpha / 255 * progress)
-        painter.setPen(QPen(colour, unit * width))
-        painter.drawRoundedRect(frame, unit * 0.12, unit * 0.12)
-
-    shape = _arrow_shape(unit, start, end, progress)
+    # The arrow. Everything is drawn at once so that it can fade in as a whole.
+    painter.setOpacity(painter.opacity() * _part(progress, 0.25, 0.45))
+    shape = _arrow_shape(unit, start, end, grown)
     painter.setPen(Qt.PenStyle.NoPen)
     for spread, alpha in ((0.13, 16), (0.09, 24), (0.05, 34)):  # soft shadow
         painter.setBrush(QColor(0, 0, 0, alpha))
@@ -101,8 +123,8 @@ def paint_arrow(
     a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
     b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
     fill = QLinearGradient(a, b)
-    fill.setColorAt(0, QColor(76, 194, 255))
-    fill.setColorAt(1, BLUE)
+    fill.setColorAt(0, colours[0])
+    fill.setColorAt(1, colours[1])
     painter.setBrush(fill)
     painter.drawPath(shape)
 
@@ -137,10 +159,16 @@ class _Overlay(QWidget):
 
 
 class _Glass(_Overlay):
-    """An overlay that never takes focus. Clicks pass straight through it."""
+    """An overlay that never takes focus. Clicks pass straight through it.
+
+    It stays on screen and just paints nothing when it has nothing to show.
+    Showing or raising a window can pull the whole app to the front on a Mac,
+    and then the browser needs an extra click.
+    """
 
     def __init__(self) -> None:
-        super().__init__(Qt.WindowType.WindowTransparentForInput)
+        super().__init__(Qt.WindowType.WindowTransparentForInput
+                         | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._motion = QVariantAnimation(self)
@@ -148,25 +176,61 @@ class _Glass(_Overlay):
         self._motion.valueChanged.connect(lambda _value: self.update())
 
 
+class _Drawn(NamedTuple):
+    start: Cell
+    end: Cell
+    colours: Tuple[QColor, QColor]
+
+
 class ArrowOverlay(_Glass):
     def __init__(self) -> None:
         super().__init__()
-        self._cells: Optional[Tuple[Cell, Cell]] = None
+        self.current: Optional[_Drawn] = None
+        self._leaving: Optional[Tuple[_Drawn, float]] = None  # and how much was drawn
         self._motion.setDuration(DRAW_MS)
+        self._motion.setEasingCurve(QEasingCurve.Type.Linear)  # the stages ease themselves
         self._motion.setStartValue(0.0)
         self._motion.setEndValue(1.0)
+        self._fade = QVariantAnimation(self)
+        self._fade.setDuration(FADE_MS)
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.valueChanged.connect(lambda _value: self.update())
+        self._fade.finished.connect(self._gone)
 
-    def show_arrow(self, start: Cell, end: Cell) -> None:
-        self._cells = (start, end)
+    def show_arrow(self, start: Cell, end: Cell, gambit: bool = False) -> None:
+        self.fade_out()  # an older arrow melts away while the new one is drawn
+        self.current = _Drawn(start, end, GOLD if gambit else BLUE)
         self._motion.stop()
         self._motion.start()
-        self.show()
-        self.raise_()
+        if not self.isVisible():
+            self.show()
+
+    def fade_out(self) -> None:
+        if self.current is None:
+            return
+        self._leaving = (self.current, float(self._motion.currentValue() or 0.0))
+        self.current = None
+        self._motion.stop()
+        self._fade.stop()
+        self._fade.start()
+
+    def _gone(self) -> None:
+        self._leaving = None
+        self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
-        if self._cells:
-            paint_arrow(QPainter(self), self.width(), *self._cells,
-                        progress=float(self._motion.currentValue() or 0.0))
+        painter = QPainter(self)
+        if self._leaving:
+            old, drawn = self._leaving
+            painter.save()
+            painter.setOpacity(float(self._fade.currentValue()))
+            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colours)
+            painter.restore()
+        if self.current:
+            new = self.current
+            paint_arrow(painter, self.width(), new.start, new.end,
+                        float(self._motion.currentValue() or 0.0), new.colours)
 
 
 class EvalBar(_Glass):
@@ -177,6 +241,7 @@ class EvalBar(_Glass):
     def __init__(self) -> None:
         super().__init__()
         self._label, self._bottom, self._target = "", True, 0.5
+        self._on = False
         self._motion.setDuration(450)
         self._motion.setStartValue(0.5)
         self._motion.setEndValue(0.5)
@@ -195,10 +260,19 @@ class EvalBar(_Glass):
             self._motion.setStartValue(now)
             self._motion.setEndValue(share)
             self._motion.start()
+        if not self._on:
+            self._on = True
+            self.update()
         if not self.isVisible():
             self.show()
 
+    def clear(self) -> None:
+        self._on = False
+        self.update()
+
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if not self._on:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -281,5 +355,5 @@ class AreaPicker(_Overlay):
                          Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                          "Drag from one corner of the board to the opposite corner. Esc cancels.")
         if self._from is not None:
-            painter.setPen(QPen(BLUE, 2))
+            painter.setPen(QPen(BLUE[1], 2))
             painter.drawRect(self._rect())
