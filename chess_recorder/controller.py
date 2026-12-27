@@ -24,6 +24,9 @@ ARROW_PART = 0.4  # of the time an automatic move takes, the arrow comes first
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
 LOST_AFTER = 1.5
+COVERED_FOR = 0.25  # a board covered this long after a move may hide the end of the game
+ONE_MOVE = 8  # squares a move can change, with castling, highlights and a check
+STILL_THAT_MOVE = 4.0  # seconds in which a covered board still belongs to the last move
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
 
@@ -72,7 +75,7 @@ class Controller:
         self.learned.load(templates)
         self.bottom: chess.Color = chess.WHITE
         self.title = self.detail = ""
-        self._celebrated = ""
+        self._celebrated = self.result = ""
         self.auto_problem = ""  # why auto-move switched itself off
         self.reset_view()
 
@@ -95,6 +98,8 @@ class Controller:
         self._quiet_until = 0.0
         self._lost_since: Optional[float] = None
         self._lost = False
+        self._raw: List[str] = []  # the last symbols, even if they make no sense
+        self._left: Optional[Tuple[chess.Move, float, bool]] = None
         self._forget_position()
 
     def _forget_position(self) -> None:
@@ -163,6 +168,8 @@ class Controller:
 
         if self._reading is None:
             self._lost_since = now if self._lost_since is None else self._lost_since
+            if now - self._lost_since >= COVERED_FOR and self._ended_unseen(now):
+                return True
             self._lost = now - self._lost_since > LOST_AFTER
             if self._lost:
                 self.view.hide_bar()
@@ -202,6 +209,11 @@ class Controller:
             return
         # Selecting a piece only colours squares. A move always empties one.
         if vision.piece_left(self._read_frame, frame, self._covered):
+            changed = changes(frame, self._read_frame, self._covered)
+            column, row = cell_of(self.move.from_square, self.bottom)
+            # More squares than one move can change: something was put over the board.
+            self._left = ((self.move, now, self._played_at is not None)
+                          if changed[row, column] and changed.sum() <= ONE_MOVE else None)
             self._hide_arrow(now)
         else:
             self._advise(now)
@@ -224,12 +236,57 @@ class Controller:
         self._reading = reading
         self._mover = vision.last_mover(frame, symbols)
 
+    def _ended_unseen(self, now: float) -> bool:
+        """Sites put a window over the board when a game ends, often before the last
+        position could be read. Works out whether that is what happened."""
+        board = self.tracker.board
+        if not self.tracker.synced or board.is_game_over():
+            return False
+        endings = []
+        for move in board.legal_moves:
+            board.push(move)
+            if board.is_game_over():
+                endings.append(move)
+            board.pop()
+        found = None
+        if self._left and now - self._left[1] < STILL_THAT_MOVE:
+            # The piece with the arrow was moved. With a pawn on the last row it
+            # could just be the menu of pieces, unless the menu was clicked too.
+            move, _when, clicked = self._left
+            if move in endings and (clicked or not move.promotion):
+                found = move
+        if found is None:
+            shown = [move for move in endings if self._shows(move)]
+            found = shown[0] if len(shown) == 1 else None
+        if found is None:
+            return False
+        board.push(found)
+        self.tracker.save()
+        self.event = "moved"
+        self._forget_position()
+        self._advise(now)
+        return True
+
+    def _shows(self, move: chess.Move) -> bool:
+        """True if what can be seen of a covered board fits this move."""
+        after = self.tracker.board.copy(stack=False)
+        after.push(move)
+
+        def fits(square: int) -> bool:
+            column, row = cell_of(square, self.bottom)
+            piece = after.piece_at(square)
+            return self._raw[row * 8 + column] == (piece.symbol() if piece else ".")
+
+        return (len(self._raw) == 64 and fits(move.from_square) and fits(move.to_square)
+                and sum(map(fits, chess.SQUARES)) >= 36)
+
     def _symbols(self, frame: np.ndarray) -> Optional[List[str]]:
         symbols = None
         if self.learned.ready:
             symbols = self.learned.read_symbols(frame)
         if symbols is None or vision.UNKNOWN in symbols:
             symbols = self.ai.read_symbols(frame)
+        self._raw = symbols
         if vision.UNKNOWN not in symbols and symbols.count("K") == symbols.count("k") == 1:
             return symbols
         start_side = PieceReader.starting_side(frame)
@@ -267,7 +324,8 @@ class Controller:
             white = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
             self._show_bar(white, result)
             won = None if white == 0.5 else (white == 1.0) == self.bottom
-            self._say({True: "You won!", False: "You lost"}.get(won, "Draw"),
+            self.result = {True: "You won!", False: "You lost"}.get(won, "Draw")
+            self._say(self.result,
                       "Checkmate" if board.is_checkmate() else "Game over")
             if board.move_stack and self._celebrated != board.fen():
                 self._celebrated = board.fen()
@@ -396,15 +454,21 @@ class Controller:
         self._attempts = 0
 
 
-def differs(
+def changes(
     a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
-) -> bool:
-    """True if any square changed noticeably, ignoring `covered` pixels."""
+) -> np.ndarray:
+    """Which squares changed noticeably, by row and column, ignoring `covered` pixels."""
     difference = cv2.absdiff(a, b).max(axis=2).astype(np.float32)
     shape = (8, CELL, 8, CELL)
     if covered is None:
-        return bool((difference.reshape(shape).mean(axis=(1, 3)) > limit).any())
+        return difference.reshape(shape).mean(axis=(1, 3)) > limit
     weight = (~covered).astype(np.float32)
     total = (difference * weight).reshape(shape).sum(axis=(1, 3))
     count = weight.reshape(shape).sum(axis=(1, 3))
-    return bool((total / np.maximum(count, 1) > limit)[count > 60].any())
+    return (total / np.maximum(count, 1) > limit) & (count > 60)
+
+
+def differs(
+    a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
+) -> bool:
+    return bool(changes(a, b, covered, limit).any())

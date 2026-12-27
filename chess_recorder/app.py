@@ -581,7 +581,10 @@ class Window(QWidget):
         """The page may have been scrolled or closed. False if the board is gone."""
         board = self._search()
         if board is None:
+            over = self.controller.tracker.board.is_game_over() and self.controller.result
             self._look_for_board()
+            if over:  # sites cover the board at the end; keep the good or bad news
+                self._say(over, "Open a new game when you're ready.")
             return False
         new, old = board[0], self.area
         shift = max(abs(new.x() - old.x()), abs(new.y() - old.y()), abs(new.width() - old.width()))

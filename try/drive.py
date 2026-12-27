@@ -41,12 +41,16 @@ def drag():
     time.sleep(.5); print(t(),"HELD arrow still there:",w.view.arrow.current is not None,flush=True); M.release(Button.left)
 from chess_recorder.openings import gambits
 key=next(g for g in gambits() if g.name=="Alien Gambit").key
-at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(w.area.x()+w.area.width()+25,w.area.y()+300))))   # a click on the page beside the board: it must be in front afterwards
-at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
-at(9000,lambda:(log("before drag"),hand(drag)))
-at(9900,lambda:shot("a2"))
-at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
-at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
-at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w.pace_dial.slider.setValue(w.pace_dial.slider.maximum())))
+if "black" in sys.argv:
+    at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
+    for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
+else:
+    at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(w.area.x()+w.area.width()+25,w.area.y()+300))))   # a click on the page beside the board: it must be in front afterwards
+    at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
+    at(9000,lambda:(log("before drag"),hand(drag)))
+    at(9900,lambda:shot("a2"))
+    at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
+    at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
+    at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w.pace_dial.slider.setValue(w.pace_dial.slider.maximum())))
 at(110000,lambda:(log("no end reached"),shot("late"),w.close()))
 app.exec()

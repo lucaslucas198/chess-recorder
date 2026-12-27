@@ -23,6 +23,7 @@ class Site:
         self.arrow, self.shown, self.ignore_clicks, self.played = None, [], 0, []
         self.bar = self.drawn = None
         self.results = []
+        self.popup = None  # columns and rows it covers: x, y, width, height
 
     def grab(self):
         key = (self.board.fen(), len(self.board.move_stack), self.bottom)
@@ -32,6 +33,9 @@ class Site:
         if self.arrow:
             covered = arrow_mask(*self.arrow)
             image[covered] = (255, 140, 20)
+        if self.popup:
+            x, y, wide, high = (int(n * 48) for n in self.popup)
+            image[y:y + high, x:x + wide] = (38, 36, 33)
         return image
 
     def show_arrow(self, start, end, gambit):
@@ -420,3 +424,58 @@ def test_a_quick_pace_plays_sooner(make):
         waits.append(clock.now - begin)
         assert controller.engine.think_time == (0.15 if pace < 1 else 0.8)
     assert waits[0] < 0.6 and waits[1] > 1.2
+
+
+MATE_IN_ONE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"  # Ra8#
+
+
+def with_mate(controller, move):
+    controller.engine.look = lambda board: (
+        Analysis(chess.Move.from_uci(move), 1.0, "M1", True) if board.turn else None)
+
+
+@pytest.mark.parametrize("auto", [True, False])
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 0, 8, 5)])  # in the middle, or over the king
+def test_a_win_counts_even_if_a_popup_hides_it(make, auto, popup):
+    site = Site(fen=MATE_IN_ONE)
+    controller, clock = make(site, auto_move=auto, pace=0.5)
+    with_mate(controller, "a1a8")
+    if auto:
+        while not site.played:
+            clock.run(0.05)
+    else:
+        clock.run(1)
+        site.board.push_uci("a1a8")
+    clock.run(0.25)
+    site.popup = popup
+    clock.run(2)
+    assert site.results == [(True, chess.WHITE)] and controller.title == "You won!"
+    assert controller.tracker.board.is_checkmate()
+
+
+def test_a_loss_counts_even_if_a_popup_hides_it(make):
+    site = Site(bottom=chess.BLACK, fen="6k1/5ppp/8/8/8/8/r4PPP/R5K1 w - - 0 1")
+    controller, clock = make(site)
+    clock.run(1)
+    site.board.push_uci("a1a2")
+    clock.run(1)
+    site.board.push_uci("g8h8")
+    clock.run(1)
+    site.board.push_uci("a2a8")
+    site.popup = (3, 2, 4, 4)  # at once
+    clock.run(2)
+    assert site.results == [(False, chess.BLACK)]
+
+
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 2, 8, 6), (0, 0, 8, 8), (0, 6, 3, 2)])
+def test_a_popup_in_the_middle_of_a_game_is_not_the_end(make, popup):
+    site = Site(fen=MATE_IN_ONE)
+    controller, clock = make(site)
+    with_mate(controller, "a1a8")
+    clock.run(1)
+    site.popup = popup
+    clock.run(3)
+    assert not site.results and not controller.tracker.board.is_game_over()
+    site.popup = None
+    clock.run(2)
+    assert site.arrow and not site.results

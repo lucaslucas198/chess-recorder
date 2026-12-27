@@ -1,10 +1,12 @@
-"""A small chess site for trying the app in a real browser. Usage: web.py [PORT]"""
+"""A small chess site for trying the app in a real browser. Usage: web.py [black]"""
 import json, random, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import chess, chess.svg
 
 REPLY = {"e4": "c6", "d4": "d5", "Nc3": "dxe4", "Nxe4": "Nf6", "Ng5": "h6", "Nxf7": "Kxf7"}
 B, sel, due = chess.Board(), None, None
+BLACK = "black" in sys.argv
+if BLACK: due = time.time() + 9
 def log(*a): print(f"{time.time():.2f} SITE", *a, flush=True)
 
 PAGE = """<!doctype html><title>Chess</title><style>
@@ -18,21 +20,21 @@ body{margin:0;background:#302e2b;font:600 14px sans-serif;color:#fff;user-select
 <div class=a style="top:560px"></div><div class=n style="top:568px">me_myself7 <i>(1488)</i></div><div id=b></div><div id=m>Game over</div>
 <script>
 const b=document.getElementById('b');let v=-1,drag=null,at={};
-const xy=q=>[(q%8)*60,(7-(q>>3))*60];const say=(p,d)=>fetch(p,{method:'POST',body:JSON.stringify(d)}).then(r=>r.json()).then(draw);
-const sq=e=>{const r=b.getBoundingClientRect();return Math.floor((e.clientX-r.left)/60)+8*(7-Math.floor((e.clientY-r.top)/60))};
+const F=FLIP;const xy=q=>F?[(7-q%8)*60,(q>>3)*60]:[(q%8)*60,(7-(q>>3))*60];const say=(p,d)=>fetch(p,{method:'POST',body:JSON.stringify(d)}).then(r=>r.json()).then(draw);
+const sq=e=>{const r=b.getBoundingClientRect();const c=Math.floor((e.clientX-r.left)/60),w=Math.floor((e.clientY-r.top)/60);return F?7-c+8*w:c+8*(7-w)};
 function draw(s){if(s.v===v)return;v=s.v;b.innerHTML='';at={};
  for(let q=0;q<64;q++){const e=document.createElement('div');e.className='s';const[x,y]=xy(q);e.style.transform=`translate(${x}px,${y}px)`;
   const dark=((q%8)+(q>>3))%2==0,hot=s.last.includes(q)||q===s.sel;e.style.background=hot?(dark?'#b9ca43':'#f5f682'):(dark?'#739552':'#ebecd0');b.append(e)}
  for(const q of s.dots){const e=document.createElement('div');e.className='d';const[x,y]=xy(q);e.style.transform=`translate(${x}px,${y}px)`;b.append(e)}
  for(const[q,k]of Object.entries(s.men)){const e=document.createElement('img');e.className='p';e.src='/'+k+'.svg';const moved=s.anim&&+q===s.last[1];
   const put=z=>{const[x,y]=xy(z);e.style.transform=`translate(${x}px,${y}px)`};put(moved?s.last[0]:+q);b.append(e);at[q]=e;if(moved)requestAnimationFrame(()=>requestAnimationFrame(()=>put(+q)))}
- if(s.over)setTimeout(()=>document.getElementById('m').style.display='block',1500)}
+ if(s.over)setTimeout(()=>document.getElementById('m').style.display='block',POPUP)}
 addEventListener('mousedown',e=>{const q=sq(e);const r=b.getBoundingClientRect(),inside=e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom;
  drag=inside&&at[q]?[q,at[q],e.clientX,e.clientY]:null;say('/press',{q:inside?q:-1,f:document.hasFocus()})});
 addEventListener('mousemove',e=>{if(drag&&e.buttons){const[x,y]=xy(drag[0]);const m=at[drag[0]]||drag[1];m.style.transition='none';m.style.zIndex=9;m.style.transform=`translate(${x+e.clientX-drag[2]}px,${y+e.clientY-drag[3]}px)`}});
 addEventListener('mouseup',e=>{if(drag&&sq(e)!==drag[0])say('/drop',{q:sq(e)});drag=null});
 let had=null;setInterval(()=>{const f=document.hasFocus();if(f!==had){had=f;fetch('/focus',{method:'POST',body:JSON.stringify({f})})}fetch('/state').then(r=>r.json()).then(draw)},100);
-</script>"""
+</script>""".replace("FLIP", "true" if BLACK else "false").replace("POPUP", "500" if BLACK else "1500")
 
 anim, version = False, 0
 def state():
@@ -41,7 +43,7 @@ def state():
         due = None
         if B.is_game_over(): log("over", B.result())
         else:
-            r = REPLY.get(B.root().variation_san(B.move_stack).split()[-1]) if B.ply() < 13 else None
+            r = REPLY.get(B.root().variation_san(B.move_stack).split()[-1]) if B.ply() < 13 and B.move_stack and not BLACK else None
             try: m = B.parse_san(r) if r else None
             except ValueError: m = None
             m = m or sorted(B.legal_moves, key=str)[0]
@@ -74,4 +76,4 @@ class H(BaseHTTPRequestHandler):
             if q >= 0 and not (sel is not None and q != sel and go(q, self.path == "/press")) and self.path == "/press":
                 p = B.piece_at(q); sel = q if p and p.color == B.turn else None; version += 1; anim = False
         self.out(json.dumps(state()), "application/json")
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8123), H).serve_forever()
+ThreadingHTTPServer(("127.0.0.1", 8123), H).serve_forever()
