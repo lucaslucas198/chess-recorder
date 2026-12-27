@@ -6,6 +6,8 @@ import chess, chess.svg
 REPLY = {"e4": "c6", "d4": "d5", "Nc3": "dxe4", "Nxe4": "Nf6", "Ng5": "h6", "Nxf7": "Kxf7"}
 B, sel, due = chess.Board(), None, None
 BLACK = "black" in sys.argv
+LOSE = "lose" in sys.argv
+if LOSE: REPLY = {"f3": "e5", "g4": "Qh4#"}
 if BLACK: due = time.time() + 9
 def log(*a): print(f"{time.time():.2f} SITE", *a, flush=True)
 
@@ -34,7 +36,7 @@ addEventListener('mousedown',e=>{const q=sq(e);const r=b.getBoundingClientRect()
 addEventListener('mousemove',e=>{if(drag&&e.buttons){const[x,y]=xy(drag[0]);const m=at[drag[0]]||drag[1];m.style.transition='none';m.style.zIndex=9;m.style.transform=`translate(${x+e.clientX-drag[2]}px,${y+e.clientY-drag[3]}px)`}});
 addEventListener('mouseup',e=>{if(drag&&sq(e)!==drag[0])say('/drop',{q:sq(e)});drag=null});
 let had=null;setInterval(()=>{const f=document.hasFocus();if(f!==had){had=f;fetch('/focus',{method:'POST',body:JSON.stringify({f})})}fetch('/state').then(r=>r.json()).then(draw)},100);
-</script>""".replace("FLIP", "true" if BLACK else "false").replace("POPUP", "500" if BLACK else "1500")
+</script>""".replace("FLIP", "true" if BLACK else "false").replace("POPUP", "500" if BLACK else "450" if LOSE else "1500")
 
 anim, version = False, 0
 def state():

@@ -44,6 +44,10 @@ key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
     at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
+elif "lose" in sys.argv:
+    def man(a,b):
+        for q in (a,b): x,y=ord(q[0])-97,8-int(q[1]); u=w.area.width()/8; click(w.area.x()+(x+.5)*u,w.area.y()+(y+.5)*u); time.sleep(.25)
+    at(3500,lambda:hand(lambda:man("f2","f3"))); at(7000,lambda:(log("so far"),hand(lambda:man("g2","g4"))))
 else:
     at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(w.area.x()+w.area.width()+25,w.area.y()+300))))   # a click on the page beside the board: it must be in front afterwards
     at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
@@ -52,5 +56,5 @@ else:
     at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
     at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
     at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w.pace_dial.slider.setValue(w.pace_dial.slider.maximum())))
-at(110000,lambda:(log("no end reached"),shot("late"),w.close()))
+at(20000 if "lose" in sys.argv else 110000,lambda:(log("no end reached"),shot("late"),w.close()))
 app.exec()
