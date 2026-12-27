@@ -33,15 +33,15 @@ F=QTimer(); F.timeout.connect(front); NSWorkspace and F.start(50)
 from pynput.mouse import Controller,Button
 M=Controller()
 def hand(f): threading.Thread(target=f,daemon=True).start()
-X,Y=60+70+4.5*60,30+110+6.5*60
 def click(x,y): M.position=(x,y); time.sleep(.1); M.press(Button.left); time.sleep(.06); M.release(Button.left)
 def drag():
+    a=w.area; X,Y,u=a.x()+4.5*a.width()/8,a.y()+6.5*a.height()/8,a.width()/8
     M.position=(X,Y); time.sleep(.1); M.press(Button.left)
-    for i in range(1,21): M.position=(X,Y-6*i); M.move(0,0); time.sleep(.06)
+    for i in range(1,21): M.position=(X,Y-u*i/10); M.move(0,0); time.sleep(.06)
     time.sleep(.5); print(t(),"HELD arrow still there:",w.view.arrow.current is not None,flush=True); M.release(Button.left)
 from chess_recorder.openings import gambits
 key=next(g for g in gambits() if g.name=="Alien Gambit").key
-at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(100,500))))   # a click on the page: it must be in front afterwards
+at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(w.area.x()+w.area.width()+25,w.area.y()+300))))   # a click on the page beside the board: it must be in front afterwards
 at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
 at(9000,lambda:(log("before drag"),hand(drag)))
 at(9900,lambda:shot("a2"))

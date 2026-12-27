@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.ref != 'refs/heads/try-live'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -27,6 +28,7 @@ jobs:
         env: {QT_QPA_PLATFORM: offscreen}
 
   build:
+    if: github.ref != 'refs/heads/try-live'
     strategy:
       fail-fast: false
       matrix:
