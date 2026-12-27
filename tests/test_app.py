@@ -2,6 +2,7 @@
 import chess
 import pytest
 from PySide6.QtCore import QRect
+from PySide6.QtTest import QTest
 
 from chess_recorder import app, permissions
 from chess_recorder.openings import gambits
@@ -205,16 +206,16 @@ def test_window_comes_back_where_it_was(window):
 
 def test_rows_slide_open_and_shut(window, run):
     window.begin()
-    run(1.5)  # the board is found, so nothing else changes the height
+    run(1.5)  # the card has its final size
     short = window.height()
     window._strength_chosen(app.FIXED)
-    run(0.5)
-    tall = window.height()
-    assert tall > short + 20 and window.level_dial.isVisible()
+    QTest.qWait(400)  # animations need real time
+    assert window.height() > short + 30 and window.level_dial.isVisible()
     window._strength_chosen(app.FULL)
+    QTest.qWait(50)
     window._strength_chosen(app.FIXED)  # changing your mind halfway
     window._strength_chosen(app.FULL)
-    run(0.5)
+    QTest.qWait(400)
     assert window.height() == short and window.elo_row.isHidden()
 
 

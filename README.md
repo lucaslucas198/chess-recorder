@@ -8,7 +8,7 @@
 
 - **Finds the board by itself**, at the start or in the middle of a game, White or Black
 - **Stockfish 19** picks the move, at full strength or at an Elo you choose
-- **Gambits** with pictures, offered when they fit the position
+- **85 gambits** with pictures, offered when they fit the position
 - **Learns from your games**: how each gambit goes for you, and the moves that cost you before
 - **Auto-play** that clicks the piece, then the square, as fast as you like
 - **Confetti** when you win, and a king that falls over when you lose
@@ -74,8 +74,8 @@ press Return. Very fast settings leave Stockfish less time to think.
 you set, with the slider or by typing it. Stockfish can't play below 1320, and its ratings are not on the same
 scale as those of chess sites.
 
-**Gambits** has 26 to pick from, each played through on a small board, plus a
-search through 3,865 opening lines. The arrow turns orange and follows the gambit
+**Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
+on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit
 for as long as your opponent goes along. "Sound", "Tricky" and "Risky" come from
 Stockfish's score.
 
