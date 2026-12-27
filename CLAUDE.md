@@ -37,6 +37,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   has left its square (`piece_left`) and is hidden before the board is read.
 - Never show, raise or activate a window while the user plays: on a Mac that
   takes the front from the browser. The overlays stay open and paint nothing.
+- Sites cover the board when a game ends. `vision.overlaid` spots a window over the board (its
+  squares have one colour), and `_ended_unseen` works out the last move from what is still visible.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The speed row only shows while auto-play is on.
