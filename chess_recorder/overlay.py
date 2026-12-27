@@ -8,21 +8,22 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
-    QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen,
+    QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
 )
 from PySide6.QtWidgets import QWidget
 
 from .vision import CELL
 
 Cell = Tuple[int, int]
-BLUE = (QColor(76, 194, 255), QColor(37, 120, 255))  # Stockfish's move, tail to tip
-GOLD = (QColor(255, 196, 61), QColor(247, 103, 7))  # a gambit's move
+BLUE = QColor(37, 120, 255)  # Stockfish's move
+GOLD = QColor(247, 118, 7)  # a gambit's move
 DRAW_MS = 420  # the piece lights up, then the arrow grows out of it
 FADE_MS = 130
-HEAD_WIDTH = 0.50  # in squares, as are the other sizes
-HEAD_LENGTH = 0.40
-SHAFT_WIDTH = 0.17
-TAIL_GAP = 0.30  # leaves the piece itself visible
+HEAD_WIDTH = 0.42  # in squares, as are the other sizes
+HEAD_LENGTH = 0.34
+SHAFT_WIDTH = 0.13
+TAIL_GAP = 0.57  # from the middle of the square: nothing is drawn on the piece
+EDGE = 0.04  # the line around the piece's square
 
 
 def _route(unit: float, start: Cell, end: Cell) -> QPainterPath:
@@ -38,7 +39,8 @@ def _route(unit: float, start: Cell, end: Cell) -> QPainterPath:
         path.quadTo(corner, _towards(corner, b, 0.22 * unit))
         path.lineTo(b)
     else:
-        path.moveTo(_towards(a, b, TAIL_GAP * unit))
+        slant = math.sqrt(2) if dx and dy else 1  # a corner is further away than a side
+        path.moveTo(_towards(a, b, TAIL_GAP * slant * unit))
         path.lineTo(b)
     return path
 
@@ -82,50 +84,32 @@ def _part(progress: float, begin: float, finish: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def _frame(painter: QPainter, unit: float, cell: Cell, colour: QColor, strength: float,
-           glow: bool) -> None:
-    """A rounded frame just inside a square. Leaves the middle, and the piece, clear."""
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    lines = [(0.085, QColor(255, 255, 255), 150), (0.045, colour, 255)]
-    if glow:
-        lines = [(0.26, colour, 34), (0.19, colour, 50), (0.13, colour, 80)] + lines
-    for width, ink, alpha in lines:
-        inset = unit * max(0.055, width / 2)
-        area = QRectF(cell[0] * unit + inset, cell[1] * unit + inset,
-                      unit - 2 * inset, unit - 2 * inset)
-        ink = QColor(ink)
-        ink.setAlphaF(alpha / 255 * strength)
-        painter.setPen(QPen(ink, unit * width))
-        painter.drawRoundedRect(area, unit * 0.12, unit * 0.12)
-
-
 def paint_arrow(
     painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
-    colours: Tuple[QColor, QColor] = BLUE,
+    colour: QColor = BLUE,
 ) -> None:
     unit = side / 8
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    _frame(painter, unit, start, colours[0], _part(progress, 0, 0.35), glow=True)
-    _frame(painter, unit, end, colours[1], _part(progress, 0.7, 1), glow=False)
-    grown = _part(progress, 0.25, 0.95)
+    # A thin line along the very edge of the square. The piece stays clear.
+    line = QColor(colour)
+    line.setAlphaF(_part(progress, 0, 0.35))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    pen = QPen(line, EDGE * unit)
+    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+    painter.setPen(pen)
+    inset = EDGE / 2 * unit
+    painter.drawRect(QRectF(start[0] * unit + inset, start[1] * unit + inset,
+                            unit - 2 * inset, unit - 2 * inset))
+    grown = _part(progress, 0.25, 1)
     if grown == 0:
         return
 
-    # The arrow. Everything is drawn at once so that it can fade in as a whole.
     painter.setOpacity(painter.opacity() * _part(progress, 0.25, 0.45))
     shape = _arrow_shape(unit, start, end, grown)
     painter.setPen(Qt.PenStyle.NoPen)
-    for spread, alpha in ((0.13, 16), (0.09, 24), (0.05, 34)):  # soft shadow
-        painter.setBrush(QColor(0, 0, 0, alpha))
-        painter.drawPath(shape.united(_stroke(shape, spread * unit)).translated(0, unit * 0.025))
-    painter.setBrush(QColor(255, 255, 255, 235))
-    painter.drawPath(shape.united(_stroke(shape, 0.045 * unit)))
-    a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
-    b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
-    fill = QLinearGradient(a, b)
-    fill.setColorAt(0, colours[0])
-    fill.setColorAt(1, colours[1])
-    painter.setBrush(fill)
+    painter.setBrush(QColor(255, 255, 255, 200))  # keeps it clear of dark squares
+    painter.drawPath(shape.united(_stroke(shape, 0.035 * unit)))
+    painter.setBrush(colour)
     painter.drawPath(shape)
 
 
@@ -179,7 +163,7 @@ class _Glass(_Overlay):
 class _Drawn(NamedTuple):
     start: Cell
     end: Cell
-    colours: Tuple[QColor, QColor]
+    colour: QColor
 
 
 class ArrowOverlay(_Glass):
@@ -225,12 +209,12 @@ class ArrowOverlay(_Glass):
             old, drawn = self._leaving
             painter.save()
             painter.setOpacity(float(self._fade.currentValue()))
-            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colours)
+            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colour)
             painter.restore()
         if self.current:
             new = self.current
             paint_arrow(painter, self.width(), new.start, new.end,
-                        float(self._motion.currentValue() or 0.0), new.colours)
+                        float(self._motion.currentValue() or 0.0), new.colour)
 
 
 class EvalBar(_Glass):
@@ -355,5 +339,5 @@ class AreaPicker(_Overlay):
                          Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                          "Drag from one corner of the board to the opposite corner. Esc cancels.")
         if self._from is not None:
-            painter.setPen(QPen(BLUE[1], 2))
+            painter.setPen(QPen(BLUE, 2))
             painter.drawRect(self._rect())

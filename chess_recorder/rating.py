@@ -16,7 +16,7 @@ import numpy as np
 MODEL = Path(__file__).with_name("ratings.onnx")
 HEIGHT, WIDTH = 24, 256
 CLASSES = "0123456789()?~ "  # ~ stands for any other character
-MIN_SURE = 0.9  # for every digit
+MIN_SURE = 0.6  # for every digit, in each look
 LOWEST, HIGHEST = 100, 3500
 MARGINS = (1, 2, 3)  # pixels around a line; most looks must agree on a number
 # A number on its own, perhaps in brackets: not part of a name, clock or score.
