@@ -31,7 +31,7 @@ GAMBITS = [
     ("Queen's Gambit", "w", "1...d5", "d4 d5 c4", "Offer the c-pawn to pull Black's d-pawn off the center."),
     ("Göring Gambit", "w", "Scotch", "e4 e5 Nf3 Nc6 d4 exd4 c3", "Offer the c-pawn too. If Black takes, the knight comes to c3 and every piece gets out fast."),
     ("Urusov Gambit", "w", "Bishop's Opening", "e4 e5 Bc4 Nf6 d4 exd4 Nf3", "Leave the pawn on d4 and develop. If Black takes on e4, Qxd4 hits the knight and g7."),
-    ("Italian b4 Gambit", "w", "Italian Game", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 b4", "Chase the bishop from c5 first and keep the center moving. Also called the Dubov Italian."),
+    ("Dubov Italian", "w", "Italian Game", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 b4", "Chase the bishop from c5 first and keep the center moving."),
     ("Deutz Gambit", "w", "Italian Game", "e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d4", "Castle, then give the d-pawn to open the center while Black's king is still in it."),
     ("Nakhmanson Gambit", "w", "Two Knights", "e4 e5 Nf3 Nc6 Bc4 Nf6 d4 exd4 O-O Nxe4 Nc3", "Offer a knight on c3. If Black takes it, Bxf7+ and Qd5+ win one back and the king is out."),
     ("Jerome Gambit", "w", "Italian Game", "e4 e5 Nf3 Nc6 Bc4 Bc5 Bxf7+", "Give the bishop on f7 at once, then Nxe5+ and Qh5+. Pure fun, and very risky."),

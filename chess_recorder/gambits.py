@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from .history import History
 from .openings import Gambit, Plan, search
-from .widgets import Switch
+from .widgets import Segments, Switch
 
 THUMB = 58
 STEP_MS = 900  # the board plays the line at this pace
@@ -85,6 +85,8 @@ class Row(QFrame):
         side = "White" if gambit.white else "Black"
         about = QLabel(f"{side}, against {gambit.against}" if gambit.against else side)
         about.setObjectName("detail")
+        rating = QLabel(gambit.rating)
+        rating.setStyleSheet(f"color: {RATING_COLOURS.get(gambit.rating, '')}; font-size: 12px;")
         words = QVBoxLayout()
         words.setSpacing(2)
         words.addStretch()
@@ -103,6 +105,7 @@ class Row(QFrame):
         layout.setSpacing(12)
         layout.addWidget(self.picture)
         layout.addLayout(words, 1)
+        layout.addWidget(rating)
         layout.addWidget(self.switch)
 
     def mark(self, selected: bool) -> None:
@@ -115,8 +118,8 @@ class Row(QFrame):
 
 
 class GambitWindow(QWidget):
-    def __init__(self, plan: Plan, history: History, changed: Callable[[], None], closed: Callable[[], None],
-                 style: str) -> None:
+    def __init__(self, plan: Plan, history: History, changed: Callable[[], None],
+                 closed: Callable[[], None], style: str) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.plan, self.history = plan, history
         self._changed, self._closed = changed, closed
@@ -137,12 +140,16 @@ class GambitWindow(QWidget):
         self._typing.setInterval(180)
         self._typing.timeout.connect(self._fill)
         self.find.textChanged.connect(lambda _text: self._typing.start())
+        self.sides = Segments(("All", "White", "Black"))
+        self.sides.setToolTip("Which side you play.")
+        self.sides.chosen.connect(lambda _side: self._fill())
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         left = QVBoxLayout()
         left.setSpacing(10)
         left.addWidget(self.find)
+        left.addWidget(self.sides)
         left.addWidget(self.scroll, 1)
 
         self.name = QLabel()
@@ -193,9 +200,10 @@ class GambitWindow(QWidget):
     # ---------------------------------------------------------------- list
 
     def _fill(self) -> None:
-        found = search(self.find.text())
+        side = {1: True, 2: False}.get(self.sides.index)
+        found = search(self.find.text(), white=side)
         if not self.find.text().strip():  # the ones that are on come first
-            on = [Plan._find(key) for key in reversed(self.plan.keys)]
+            on = [g for g in map(Plan._find, reversed(self.plan.keys)) if side in (None, g.white)]
             found = on + self.history.best_first([g for g in found if g.key not in self.plan.keys])
         body = QWidget()
         body.setObjectName("list")

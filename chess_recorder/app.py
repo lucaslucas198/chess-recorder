@@ -33,13 +33,14 @@ from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .vision import Rect, find_board
 from .welcome import Welcome
-from .widgets import Dial, Segments, Switch
+from .widgets import Dial, Fold, Segments, Switch
 
 TICK_MS = 40
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
 FOCUS_EVERY = 0.4
 RATING_EVERY = 2.0
+MOST_OFFERED = 6  # gambits in the menu, the best for the user first
 FASTEST, SLOWEST = 0.3, 3.0  # seconds for one automatic move
 FULL, MATCH, FIXED = range(3)  # how strong the engine plays
 
@@ -184,6 +185,11 @@ class Window(QWidget):
         corner = self.screen().availableGeometry()
         self.adjustSize()
         self.move(corner.right() - self.width() - 16, corner.top() + 16)
+        place = store.load(SETTINGS).get("place")
+        if isinstance(place, list) and len(place) == 2 and all(type(n) is int for n in place):
+            spot = QRect(QPoint(*place), self.size())  # where it was, if that is still on a screen
+            if any(s.availableGeometry().contains(spot) for s in QGuiApplication.screens()):
+                self.move(spot.topLeft())
         self.show()
         self.timer.start(TICK_MS)
 
@@ -280,13 +286,13 @@ class Window(QWidget):
                                   "Drag it, or type a number and press Return.")
         self.pace_dial.moved.connect(self._pace_moved)
         self.pace_dial.settled.connect(lambda _value: self._save_settings())
-        self.pace_row = QWidget()
-        pace = QHBoxLayout(self.pace_row)
+        pace_row = QWidget()
+        pace = QHBoxLayout(pace_row)
         pace.setContentsMargins(4, 0, 0, 0)
         pace.setSpacing(8)
         pace.addWidget(QLabel("Speed"))
         pace.addWidget(self.pace_dial, 1)
-        self.pace_row.hide()
+        self.pace_row, self.elo_row = Fold(pace_row), Fold(self.level_dial)
         for dial in (self.level_dial, self.pace_dial):  # typing needs the front; then give it back
             dial.number.editingFinished.connect(focus.give_back)
         self.gambits = button("Gambits", self._open_gambits, opens=True)
@@ -299,8 +305,8 @@ class Window(QWidget):
         self.moves.setReadOnly(True)
         self.moves.setFixedHeight(70)
         self.moves.setPlaceholderText("Your game is recorded here.")
-        self.extras = QWidget()
-        below = QVBoxLayout(self.extras)
+        extras = QWidget()
+        below = QVBoxLayout(extras)
         below.setContentsMargins(0, 0, 0, 0)
         below.setSpacing(6)
         below.addWidget(self.moves)
@@ -314,7 +320,7 @@ class Window(QWidget):
         below.addLayout(row(button("Wrong color", self._wrong_side, "soft"),
                             button("Wrong turn", self._wrong_turn, "soft")))
         below.addWidget(self.select)
-        self.extras.hide()
+        self.extras = Fold(extras)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 10)
@@ -325,16 +331,16 @@ class Window(QWidget):
         layout.addWidget(self.pace_row)
         layout.addLayout(level_row)
         layout.addWidget(self.level)
-        layout.addWidget(self.level_dial)
+        layout.addWidget(self.elo_row)
         layout.addLayout(row(self.gambits, self.pause, self.more, spacing=2))
         layout.addWidget(self.extras)
 
     def _toggle_more(self) -> None:
-        opening = self.extras.isHidden()
+        opening = not self.extras.is_open
         total = self.history.total()
         self.score.setText(f"{total.games} games to learn from: {total}" if total.games
                            else "I learn from your games as you play them.")
-        self.extras.setVisible(opening)
+        self.extras.open(opening)
         self.more.setText("Less" if opening else "More")
 
     def _say(self, title: str, detail: str = "", piece: str = "", fix: str = "") -> None:
@@ -387,7 +393,7 @@ class Window(QWidget):
             if self.opponent < WEAKEST:
                 text += f", lowest is {WEAKEST}"
         self.level_text.setText(text)
-        self.level_dial.setVisible(self.strength == FIXED)
+        self.elo_row.open(self.strength == FIXED)
         self.controller.set_elo(elo, time.monotonic())
 
     def _look_for_rating(self, now: float) -> None:
@@ -538,6 +544,8 @@ class Window(QWidget):
                 return
         if changed:
             self._refresh()
+            if self.controller.tracker.board.is_game_over():
+                self._learn()
             if self.controller.event == "new game":
                 self._learn()
                 self.opponent = self._seen_rating = None
@@ -611,7 +619,7 @@ class Window(QWidget):
                                             "then switch it on again.")
             return
         self.options.auto_move = on
-        self.pace_row.setVisible(on)
+        self.pace_row.open(on)
         if on:
             self.controller.auto_problem = ""
             focus.give_back()
@@ -648,15 +656,21 @@ class Window(QWidget):
         if len(found) == 1:
             self._start_gambit(found[0])
         elif found:
-            menu = QMenu(self)
+            menu, see_all = QMenu(self), []
             menu.setStyle(_BigIcons())
-            for gambit in found:
+            for gambit in found[:MOST_OFFERED]:
                 record = self.history.record(gambit)
                 action = menu.addAction(QIcon(thumbnail(gambit)),
                                         f"{gambit.name}  ·  {gambit.rating}" + (
                                             f"  ·  you: {record}" if record.games else ""))
                 action.triggered.connect(lambda _on=False, g=gambit: self._start_gambit(g))
+            if len(found) > MOST_OFFERED:
+                menu.addSeparator()
+                menu.addAction("See all gambits…").triggered.connect(lambda _on=False: see_all.append(1))
             menu.exec(QCursor.pos())
+            if see_all:
+                self._open_gambits()
+                return  # and leave that window in front
         focus.give_back()
 
     def _learn(self) -> None:
@@ -711,6 +725,7 @@ class Window(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.timer.stop()
+        store.update(SETTINGS, place=[self.x(), self.y()])
         self.view.close()
         if self.gambit_window:
             self.gambit_window.close()

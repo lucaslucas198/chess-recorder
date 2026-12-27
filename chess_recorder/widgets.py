@@ -172,3 +172,43 @@ class Dial(QWidget):
         self.slider.setValue(self._notch(value))
         self.moved.emit(value)
         self._wait.start()
+
+
+class Fold(QWidget):
+    """Holds something that slides open and shut, so the window never jumps."""
+
+    def __init__(self, inside: QWidget, is_open: bool = False) -> None:
+        super().__init__()
+        self._inside, self.is_open = inside, is_open
+        inside.setParent(self)
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(170)
+        self._motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._motion.valueChanged.connect(lambda height: self.setFixedHeight(int(height)))
+        self._motion.finished.connect(self._rest)
+        self._rest()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._inside.sizeHint()
+
+    def _rest(self) -> None:
+        self.setFixedHeight(self.sizeHint().height() if self.is_open else 0)
+        self.setVisible(self.is_open)
+
+    def open(self, on: bool) -> None:
+        if on == self.is_open:
+            return
+        self.is_open = on
+        if not self.window().isVisible():
+            self._rest()
+            return
+        now = 0 if self.isHidden() else self.height()
+        self._motion.stop()
+        self._motion.setStartValue(now)
+        self._motion.setEndValue(self.sizeHint().height() if on else 0)
+        self.setFixedHeight(now)
+        self.show()
+        self._motion.start()
+
+    def resizeEvent(self, _event) -> None:  # noqa: N802
+        self._inside.setGeometry(0, 0, self.width(), self.sizeHint().height())
