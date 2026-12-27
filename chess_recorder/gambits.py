@@ -85,6 +85,7 @@ class Row(QFrame):
         side = "White" if gambit.white else "Black"
         about = QLabel(f"{side}, against {gambit.against}" if gambit.against else side)
         about.setObjectName("detail")
+        about.setWordWrap(True)  # a long one must not push the switch out
         rating = QLabel(gambit.rating)
         rating.setStyleSheet(f"color: {RATING_COLOURS.get(gambit.rating, '')}; font-size: 12px;")
         words = QVBoxLayout()
@@ -130,7 +131,7 @@ class GambitWindow(QWidget):
         self.setObjectName("window")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style)
-        self.resize(800, 580)
+        self.resize(840, 600)
 
         self.find = QLineEdit()
         self.find.setPlaceholderText("Search all openings")

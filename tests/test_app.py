@@ -159,6 +159,8 @@ def test_nothing_is_read_while_gambits_are_picked(window, run):
 def test_the_gambit_window(window):
     window.gambits.click()
     picker = window.gambit_window
+    room = picker.scroll.viewport().width()
+    assert all(r.minimumSizeHint().width() <= room for r in picker.rows.values())
     row = next(r for r in picker.rows.values() if r.gambit.name == "Benko Gambit")
     row.switch.click()
     assert window.plan.keys == [row.gambit.key] and picker.name.text() == "Benko Gambit"
