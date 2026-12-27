@@ -1,7 +1,6 @@
 """The window: open it and it looks for a board, then shows the move to play."""
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -20,21 +19,21 @@ from PySide6.QtWidgets import (
     QSlider, QStyle, QVBoxLayout, QWidget,
 )
 
-from . import focus, permissions
+from . import __version__, focus, permissions, store
 from .controller import Controller, Options
-from .engine import ROOT, STRONGEST, WEAKEST, Engine, find_engine
+from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
+from .history import History
 from .openings import Gambit, Plan
 from .overlay import AreaPicker, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
 from .screen import Capture, Mouse, MouseTaken, button_down, to_logical, to_native
+from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .vision import Rect, find_board
+from .welcome import Welcome
 from .widgets import Segments, Switch
 
-SETTINGS = ROOT / "data" / "settings.json"
-TEMPLATES = ROOT / "data" / "learned.npz"
-GAMES = ROOT / "games"
 TICK_MS = 40
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
@@ -119,7 +118,7 @@ class Window(QWidget):
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle("Chess Recorder")
-        saved = self._load_settings()
+        saved = store.load(SETTINGS)
         self.engine_path = str(saved.get("engine", ""))
         keys = saved.get("gambits", [])
         self.plan = Plan([str(k) for k in keys] if isinstance(keys, list) else [])
@@ -139,6 +138,8 @@ class Window(QWidget):
         self._seen_rating: Optional[int] = None
         self._last_rating = float("-inf")
         self._eyes = ThreadPoolExecutor(max_workers=1)
+        self.history = History(GAMES)
+        self._learning: Optional["Future[None]"] = None
         self.view = ScreenView()
         self.area: Optional[QRectF] = None  # the board, in native coordinates
         self.picked_by_hand = False
@@ -151,11 +152,12 @@ class Window(QWidget):
         self.controller = Controller(
             self._grab_board, self.view, self._play_on_screen,
             Engine(path) if path else None, GameTracker(GAMES), self.options, TEMPLATES,
-            self.plan, button_down,
+            self.plan, button_down, self.history,
         )
         self._build()
         self._apply_strength()
         self._look_for_board()
+        self._learn()
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -166,7 +168,6 @@ class Window(QWidget):
         self.adjustSize()
         self.move(corner.right() - self.width() - 16, corner.top() + 16)
         self.show()
-        permissions.can_see_screen(ask=True)
         self.timer.start(TICK_MS)
 
     # -------------------------------------------------------------- layout
@@ -277,6 +278,11 @@ class Window(QWidget):
         below.setContentsMargins(0, 0, 0, 0)
         below.setSpacing(6)
         below.addWidget(self.moves)
+        self.score = QLabel()
+        self.score.setObjectName("detail")
+        self.score.setToolTip("A game that stops before the end counts as won or lost\n"
+                              "when one side was clearly winning.")
+        below.addWidget(self.score)
         below.addLayout(row(button("Copy game", self._copy, "soft"),
                             button("Saved games", self._open_games, "soft", opens=True)))
         below.addLayout(row(button("Wrong color", self._wrong_side, "soft"),
@@ -298,6 +304,9 @@ class Window(QWidget):
 
     def _toggle_more(self) -> None:
         opening = self.extras.isHidden()
+        total = self.history.total()
+        self.score.setText(f"{total.games} games to learn from: {total}" if total.games
+                           else "I learn from your games as you play them.")
         self.extras.setVisible(opening)
         self.more.setText("Less" if opening else "More")
 
@@ -318,20 +327,9 @@ class Window(QWidget):
 
     # ------------------------------------------------------------ settings
 
-    @staticmethod
-    def _load_settings() -> dict:
-        try:
-            data = json.loads(SETTINGS.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
     def _save_settings(self) -> None:
-        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS.write_text(json.dumps({
-            "engine": self.engine_path, "gambits": self.plan.keys,
-            "strength": self.strength, "elo": self.elo,
-        }), encoding="utf-8")
+        store.update(SETTINGS, engine=self.engine_path, gambits=self.plan.keys,
+                     strength=self.strength, elo=self.elo)
 
     # ------------------------------------------------------------ strength
 
@@ -406,8 +404,8 @@ class Window(QWidget):
         if permissions.can_see_screen():
             self._say("Open a chess board", "I'll find it by myself.", fix="Select it by hand")
         else:
-            self._say("One permission", "Turn on Screen Recording for Terminal, then quit "
-                      "Terminal and start me again.", fix="Open settings")
+            self._say("One permission", f"Turn on Screen Recording for {permissions.WHO}, then "
+                      f"quit {permissions.WHO} and start it again.", fix="Open settings")
 
     def _search(self) -> Optional[Tuple[QRectF, QScreen]]:
         """Look for a board on every screen. The area is in native coordinates."""
@@ -513,6 +511,7 @@ class Window(QWidget):
         if changed:
             self._refresh()
             if self.controller.event == "new game":
+                self._learn()
                 self.opponent = self._seen_rating = None
                 self._last_rating = float("-inf")
                 self._apply_strength()
@@ -533,7 +532,8 @@ class Window(QWidget):
                   "" if c.engine else "Choose Stockfish")
         board = c.tracker.board
         self._offer([] if c.lost or not c.engine or board.turn != c.bottom
-                    or self.plan.next(board) else self.plan.offers(board))
+                    or self.plan.next(board)
+                    else self.history.best_first(self.plan.offers(board)))
         name = "" if c.lost else c.opening
         if name != self.opening.toolTip():
             self.opening.setToolTip(name)
@@ -578,7 +578,8 @@ class Window(QWidget):
     def _auto_toggled(self, on: bool) -> None:
         if on and not permissions.can_use_mouse(ask=True):
             self.auto.setChecked(False)
-            self.controller.auto_problem = "Allow Accessibility for Terminal, then switch it on again."
+            self.controller.auto_problem = (f"Allow Accessibility for {permissions.WHO}, "
+                                            "then switch it on again.")
             return
         self.options.auto_move = on
         if on:
@@ -587,7 +588,7 @@ class Window(QWidget):
 
     def _open_gambits(self) -> None:
         if self.gambit_window is None:
-            self.gambit_window = GambitWindow(self.plan, self._gambits_changed,
+            self.gambit_window = GambitWindow(self.plan, self.history, self._gambits_changed,
                                               self._gambits_closed, STYLE)
         # Its little board must not be taken for the real one.
         self.controller.reset_view()
@@ -620,11 +621,18 @@ class Window(QWidget):
             menu = QMenu(self)
             menu.setStyle(_BigIcons())
             for gambit in found:
+                record = self.history.record(gambit)
                 action = menu.addAction(QIcon(thumbnail(gambit)),
-                                        f"{gambit.name}  ·  {gambit.rating}")
+                                        f"{gambit.name}  ·  {gambit.rating}" + (
+                                            f"  ·  you: {record}" if record.games else ""))
                 action.triggered.connect(lambda _on=False, g=gambit: self._start_gambit(g))
             menu.exec(QCursor.pos())
         focus.give_back()
+
+    def _learn(self) -> None:
+        """Go through the recorded games, off to the side."""
+        if self._learning is None or self._learning.done():
+            self._learning = self._eyes.submit(self.history.refresh)
 
     def _start_gambit(self, gambit: Gambit) -> None:
         self.plan.set(gambit.key, True)
@@ -663,7 +671,7 @@ class Window(QWidget):
 
     @staticmethod
     def _open_games() -> None:
-        GAMES.mkdir(exist_ok=True)
+        GAMES.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(GAMES)))
 
     def _refresh(self) -> None:
@@ -693,6 +701,23 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Chess Recorder")
     app.setQuitOnLastWindowClosed(False)  # the window hides while an area is picked
-    window = Window()
-    window.begin()
+    if "--self-test" in sys.argv:
+        from .selftest import run
+
+        return run()
+    saved, windows = store.load(SETTINGS), []
+
+    def start() -> None:
+        store.update(SETTINGS, welcomed=True)
+        windows.append(Window())
+        windows[-1].begin()
+
+    if saved.get("version") != __version__:
+        permissions.forget_old_version()
+        store.update(SETTINGS, version=__version__)
+    if permissions.MAC and not (saved.get("welcomed") and permissions.can_see_screen()):
+        windows.append(Welcome(start, STYLE))
+        windows[-1].begin()
+    else:
+        start()
     return app.exec()

@@ -12,7 +12,8 @@ from typing import NamedTuple, Optional
 import chess
 import chess.engine
 
-ROOT = Path(__file__).resolve().parent.parent
+from .store import ROOT
+
 COMMON_PATHS = (
     "/opt/homebrew/bin/stockfish",
     "/usr/local/bin/stockfish",

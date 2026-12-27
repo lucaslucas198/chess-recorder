@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from .history import History
 from .openings import Gambit, Plan, search
 from .widgets import Switch
 
@@ -69,7 +70,8 @@ def thumbnail(gambit: Gambit) -> QPixmap:
 class Row(QFrame):
     """One gambit in the list: a picture, its name, and a switch."""
 
-    def __init__(self, gambit: Gambit, on: bool, chosen: Callable, switched: Callable) -> None:
+    def __init__(self, gambit: Gambit, on: bool, record: str, chosen: Callable,
+                 switched: Callable) -> None:
         super().__init__()
         self.gambit, self._chosen = gambit, chosen
         self.setObjectName("row")
@@ -88,6 +90,10 @@ class Row(QFrame):
         words.addStretch()
         words.addWidget(name)
         words.addWidget(about)
+        if record:
+            yours = QLabel(f"You: {record}")
+            yours.setObjectName("opening")
+            words.addWidget(yours)
         words.addStretch()
         self.switch = Switch()
         self.switch.set_now(on)
@@ -109,10 +115,11 @@ class Row(QFrame):
 
 
 class GambitWindow(QWidget):
-    def __init__(self, plan: Plan, changed: Callable[[], None], closed: Callable[[], None],
+    def __init__(self, plan: Plan, history: History, changed: Callable[[], None], closed: Callable[[], None],
                  style: str) -> None:
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
-        self.plan, self._changed, self._closed = plan, changed, closed
+        self.plan, self.history = plan, history
+        self._changed, self._closed = changed, closed
         self.rows: Dict[str, Row] = {}
         self.gambit: Optional[Gambit] = None
         self._ply = 0
@@ -189,7 +196,7 @@ class GambitWindow(QWidget):
         found = search(self.find.text())
         if not self.find.text().strip():  # the ones that are on come first
             on = [Plan._find(key) for key in reversed(self.plan.keys)]
-            found = on + [g for g in found if g.key not in self.plan.keys]
+            found = on + self.history.best_first([g for g in found if g.key not in self.plan.keys])
         body = QWidget()
         body.setObjectName("list")
         column = QVBoxLayout(body)
@@ -197,7 +204,9 @@ class GambitWindow(QWidget):
         column.setSpacing(6)
         self.rows = {}
         for gambit in found:
-            row = Row(gambit, gambit.key in self.plan.keys, self.choose, self._switched)
+            record = self.history.record(gambit)
+            row = Row(gambit, gambit.key in self.plan.keys, str(record) if record.games else "",
+                      self.choose, self._switched)
             self.rows[gambit.key] = row
             column.addWidget(row)
         if not found:

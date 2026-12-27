@@ -13,6 +13,7 @@ import numpy as np
 from . import vision
 from .ai import AiReader
 from .engine import STRONGEST, WEAKEST, Engine, describe, verdict
+from .history import History, share_to_score
 from .openings import Plan, opening_name
 from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
@@ -51,10 +52,12 @@ class Controller:
         templates: Path,
         plan: Optional[Plan] = None,
         holding: Callable[[], bool] = lambda: False,
+        history: Optional[History] = None,
     ) -> None:
         self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
         self.plan = plan or Plan()
+        self.history = history
         self.holding = holding  # is the mouse button down?
         self._playing: Optional["Future[None]"] = None
         self.opening = ""
@@ -272,6 +275,8 @@ class Controller:
         analysis = self.engine.look(board)
         if analysis:
             share = self._show_bar(analysis.white_share, analysis.label)
+            self.tracker.note(self.bottom, share_to_score(analysis.white_share, analysis.label),
+                              analysis.final)
         weakened = self.engine.elo is not None
         if step:  # the gambit knows its move, no need to wait
             self._say(describe(board, step.move),
@@ -293,7 +298,12 @@ class Controller:
         if weakened and not analysis.final:
             self._say("Thinking…")  # its real choice comes at the end
             return
-        self._say(describe(board, analysis.move), verdict(share, analysis.label))
+        slip = self.history.slip(board) if self.history else None
+        if slip and slip.san != board.san(analysis.move):
+            detail = f"Last time {slip.san} went wrong here"
+        else:
+            detail = verdict(share, analysis.label)
+        self._say(describe(board, analysis.move), detail)
         self._suggest(analysis.move, analysis.final, False, now)
 
     def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float) -> None:
