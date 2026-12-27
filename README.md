@@ -10,7 +10,8 @@
 - **Stockfish 19** picks the move, at full strength or at an Elo you choose
 - **Gambits** with pictures, offered when they fit the position
 - **Learns from your games**: how each gambit goes for you, and the moves that cost you before
-- **Auto-play** that clicks the piece, then the square
+- **Auto-play** that clicks the piece, then the square, as fast as you like
+- **Confetti** when you win, and a king that falls over when you lose
 - **Win bar** beside the board, and every game saved as PGN
 
 ## Install on a Mac
@@ -65,10 +66,12 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
    the ones at the bottom.
 2. Play the move. The arrow stays until you have.
 
-**Auto-play** makes the moves with your mouse. Move the mouse to take over.
+**Auto-play** makes the moves with your mouse. Move the mouse to take over. Set its
+**Speed** from 3 seconds a move down to 0.3: drag the slider, or type the number and
+press Return. Very fast settings leave Stockfish less time to think.
 
 **Strength** is full, matched to your opponent's rating on the screen, or an Elo
-you set. Stockfish can't play below 1320, and its ratings are not on the same
+you set, with the slider or by typing it. Stockfish can't play below 1320, and its ratings are not on the same
 scale as those of chess sites.
 
 **Gambits** has 26 to pick from, each played through on a small board, plus a
@@ -84,6 +87,11 @@ The app learns only from games it recorded itself. It shows your record with a
 gambit, offers the ones that go well for you first, and tells you when you are
 back in a position where a move cost you before. A game that stops early counts
 as won or lost when one side was clearly winning.
+
+The effects at the end play when the game is decided on the board, by checkmate or
+a draw. The app can't see that someone resigned or ran out of time.
+
+![The end of a won game](docs/victory.png)
 
 Engine help in games against other people breaks the rules of
 [Chess.com](https://www.chess.com/legal/fair-play) and

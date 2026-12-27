@@ -25,6 +25,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
 - `chess_recorder/overlay.py`: the click-through arrow, the win bar and the area picker
+- `chess_recorder/effects.py`: confetti or a falling king when a game ends on the board
 - `chess_recorder/screen.py`: capture, mouse, native/logical coordinates
 - `chess_recorder/permissions.py`: macOS Screen Recording and Accessibility checks
 - `chess_recorder/app.py`: the window; searches for a board on its own
@@ -38,6 +39,9 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   takes the front from the browser. The overlays stay open and paint nothing.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
+  The speed row only shows while auto-play is on.
+- `Options.pace` is a whole automatic move in seconds: arrow first, then the mouse.
+  At a quick pace the engine gets half of it to think.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every
