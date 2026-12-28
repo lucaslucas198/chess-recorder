@@ -1,10 +1,21 @@
-name: Sign
+name: Close
 on: {push: {branches: [try-mac]}}
 jobs:
-  sign:
-    strategy: {fail-fast: false, matrix: {runner: [macos-26, macos-15]}}
+  close:
+    strategy: {fail-fast: false, matrix: {include: [{runner: macos-15, kind: Apple-Silicon}, {runner: macos-15-intel, kind: Intel}]}}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: bash try/sign.sh 2>&1
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt "pyinstaller>=6.20,<7" pillow
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: for w in welcome window; do for h in terminate event close; do echo "== $w $h"; python try/quit.py $w $h 2>&1 | grep -v "AppKit\|libffi\|NSWindow\|???\|Call stack\|^[()]" | tail -12; done; done
+      - run: bash packaging/build_mac.sh "Chess-Recorder-${{ matrix.kind }}.dmg"
+      - run: |
+          CHESS_RECORDER_URL="file://$PWD" bash install.sh; sleep 5; pkill -x "Chess Recorder"
+          bash packaging/check_update.sh "Chess-Recorder-${{ matrix.kind }}.dmg"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "pics-${{ matrix.kind }}", path: ~/*.png}

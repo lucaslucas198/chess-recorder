@@ -26,7 +26,11 @@ pkill -x "Chess Recorder" && sleep 2 || true
 open --stderr "$work/said" --env "CHESS_RECORDER_LATEST=file://$work/latest" "$app"
 for _ in $(seq 60); do [ -f "$home/update/$1" ] && break; sleep 1; done
 ls -lR "$home/update" || true; pgrep -lx "Chess Recorder" || true; cat "$work/said" || true; sleep 3
-osascript -e 'tell application id "io.github.lucaslucas198.chess-recorder" to quit'
+screencapture -x "$HOME/before.png" || true
+osascript -e 'tell application id "io.github.lucaslucas198.chess-recorder" to quit'; echo "osascript $?"
+for i in 1 2 3 4 5 6; do sleep 1; date +%T; pgrep -lx "Chess Recorder" || echo closed; done
+cat "$work/said"; cat "$home/data/settings.json"; ls -lR "$home/update"
+if pgrep -x "Chess Recorder"; then sample "Chess Recorder" 1 2>/dev/null | head -60; screencapture -x "$HOME/after.png"; fi
 for _ in $(seq 90); do [ "$(version 2>/dev/null)" = 99.0 ] && break; sleep 1; done
 cat "$home/update/log.txt"
 echo "after: $(version), $(rule)"

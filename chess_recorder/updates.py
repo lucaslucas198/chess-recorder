@@ -116,6 +116,7 @@ class Updates:
 
     def finish(self) -> None:
         """The app closes. Put the new version in place, and open it if that was asked for."""
+        print("finish", repr(self.ready), file=sys.stderr, flush=True)
         self._over.set()
         if not self.ready:
             return
