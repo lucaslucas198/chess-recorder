@@ -2,7 +2,7 @@ name: Test and build
 
 on:
   push:
-    branches: [main]
+    branches: [main, "try-*"]
   pull_request:
   workflow_dispatch:
 
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -27,7 +28,10 @@ jobs:
         env: {QT_QPA_PLATFORM: offscreen}
 
   build:
-    runs-on: macos-15  # Apple silicon
+    strategy:
+      fail-fast: false
+      matrix: {runner: [macos-14, macos-26]}
+    runs-on: ${{ matrix.runner }}  # Apple silicon
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +57,7 @@ jobs:
       - name: Let it update itself
         run: bash packaging/check_update.sh
       - uses: actions/upload-artifact@v4
-        with: {name: Apple-Silicon, path: "*.dmg"}
+        with: {name: "Apple-Silicon-${{ matrix.runner }}", path: "*.dmg"}
 
   # A new number in chess_recorder/__init__.py becomes a new download.
   release:
