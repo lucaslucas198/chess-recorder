@@ -21,6 +21,7 @@ from .vision import CELL, PieceReader, cell_of
 STEADY_FOR = 0.06  # seconds without movement before the board is read
 SETTLE = 0.05  # seconds for the arrow to leave the screen before reading again
 MOUSE_TIME = 0.09  # seconds the pointer is away to play a move, if the computer is quick
+WAY_BACK = 0.04  # seconds from the piece landing until the pointer is back
 MOST_BEHIND = 0.1  # seconds it may start earlier to make up for a slow one
 QUICK = 1.0  # seconds a move; below that it looks more often
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
@@ -508,7 +509,7 @@ class Controller:
             return True
         self._played_at = now
         if not error and done.result() and self._due:  # it says when it was done
-            late = done.result() - self._due
+            late = done.result() - WAY_BACK - self._due
             if late < 2 * MOST_BEHIND:  # else it wasn't the computer that took so long
                 self._behind = min(MOST_BEHIND, max(0.0, self._behind + late / 2))
         if error:

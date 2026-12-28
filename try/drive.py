@@ -98,7 +98,7 @@ elif "wave" in sys.argv:
     c=w.mapToGlobal(w.rect().center()); at(1500,lambda:setattr(M,"position",(780,600)))
     at(2000,lambda:subprocess.Popen([sys.executable,H+"/wave.py","36","700"]))
     at(2300,lambda:(speed(.3),w.second.isChecked() or w.second.click(),w.auto.setChecked(True)))
-    at(9000,lambda:shot("two"))
+    at(1950,lambda:shot("board")); at(9000,lambda:shot("two"))
     at(15000,lambda:speed(1.0)); at(27000,lambda:speed(.5))
     at(39500,lambda:(log("after the waving"),print(t(),"SWITCH still on =",w.auto.isChecked(),flush=True),w.close()))
 elif "hand" in sys.argv:

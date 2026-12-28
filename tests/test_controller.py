@@ -4,7 +4,7 @@ from concurrent.futures import Future
 import chess
 import pytest
 
-from chess_recorder.controller import MOUSE_TIME, Controller, Options
+from chess_recorder.controller import MOUSE_TIME, WAY_BACK, Controller, Options
 from chess_recorder.engine import Analysis
 from chess_recorder.history import History
 from chess_recorder.openings import gambits
@@ -564,10 +564,10 @@ def test_a_slow_computer_starts_its_moves_earlier(make):
     real, late = site.play, []
 
     def play(*move):
-        """The clicks take 0.06 s longer than they should."""
+        """The clicks take 0.09 s longer than they should."""
         real(*move)
-        done = clock.now + MOUSE_TIME + 0.06
-        late.append(done - controller._turn_since - 0.5)
+        done = clock.now + MOUSE_TIME + 0.09
+        late.append(done - WAY_BACK - controller._turn_since - 0.5)
         return app_future(done)
 
     controller.play = play
