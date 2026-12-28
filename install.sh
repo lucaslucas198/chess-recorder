@@ -1,7 +1,21 @@
 #!/bin/bash
 # Installs or updates Chess Recorder on a Mac: downloads the app, puts it in
-# Applications and opens it. Nothing else is changed.
+# Applications, removes any other copy of the app and opens it. Saved games and
+# settings stay.
 set -euo pipefail
+
+# So that an old one can't be opened by mistake. Only apps with our own identifier go.
+remove_other_copies() {
+  local id=io.github.lucaslucas198.chess-recorder other
+  {
+    ls -d /Applications/*.app "$HOME/Applications"/*.app 2>/dev/null || true
+    mdfind "kMDItemCFBundleIdentifier == '$id'" 2>/dev/null || true  # anywhere else
+  } | sort -u | while IFS= read -r other; do
+    [[ "$other" != /Volumes/* ]] && [ ! "$other" -ef "$1" ] || continue  # disks and backups stay
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$other/Contents/Info.plist" 2>/dev/null)" = "$id" ] || continue
+    if rm -rf "$other"; then echo "Removed another copy: $other"; else echo "Couldn't remove $other"; fi
+  done
+}
 
 main() {
   [ "$(uname)" = Darwin ] || { echo "This is for Macs. For Windows and Linux see the README."; exit 1; }
@@ -25,6 +39,7 @@ main() {
   pkill -x "Chess Recorder" && sleep 1 || true
   rm -rf "$app"
   ditto "$work/disk/Chess Recorder.app" "$app"
+  remove_other_copies "$app"
   echo "Installed in $folder. Opening it…"
   open "$app"
 }

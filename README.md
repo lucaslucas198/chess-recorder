@@ -24,7 +24,8 @@ curl -fsSL https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/i
 ```
 
 The app lands in Applications and opens. Everything it needs is inside, Stockfish
-included. Run the same line again to update. Needs macOS 14 or newer.
+included. Run the same line again to update; it also removes any other copy of the app, and
+keeps your saved games. Needs macOS 14 or newer.
 
 On the first start the app asks for two permissions, one after the other. Your
 Mac only lets **you** switch them on:

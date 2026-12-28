@@ -46,6 +46,11 @@ jobs:
         run: |
           rm -rf "$HOME/Library/Application Support/Chess Recorder"
           CHESS_RECORDER_URL="file://$PWD" bash install.sh
+          mkdir -p "$HOME/Applications"
+          ditto "/Applications/Chess Recorder.app" "$HOME/Applications/Old Recorder.app"
+          CHESS_RECORDER_URL="file://$PWD" bash install.sh
+          test ! -e "$HOME/Applications/Old Recorder.app"
+          test -d "/Applications/Chess Recorder.app"
           sleep 8
           pgrep -x "Chess Recorder"
           pkill -x "Chess Recorder"
