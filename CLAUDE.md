@@ -86,4 +86,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   `forget_old_version` clears the dead entries so that it asks again.
 - An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
   they stay in this folder (`data/`, `games/`).
-- Auto-move starts off every time and stops when the user moves the mouse.
+- Auto-move starts off every time. The mouse belongs to the user: `Mouse._feel` looks for a hand,
+  a click or a stop at every step, a move that was cut short is played again (dragging) once the
+  hand has been still for `HAND_STILL`, and the pointer goes back to where it was. A hand on the
+  mouse must not flip the switch, or the click on its way there would switch it back on. Esc
+  (`Escape`) and a click during a move do switch it off.

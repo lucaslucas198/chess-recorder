@@ -465,3 +465,60 @@ def test_a_failed_picture_does_not_hide_the_window_for_good(window, monkeypatch)
     window.hide()
     window._snap(app.QRectF(10, 10, 400, 400), app.QApplication.primaryScreen())
     assert window.isVisible() and window.picked_by_hand
+
+
+def test_auto_play_waits_for_a_hand_on_the_mouse(window, monkeypatch):
+    at = [app.QPoint(10, 10)]
+    monkeypatch.setattr(app.QCursor, "pos", lambda: at[0])
+    monkeypatch.setattr(app, "button_down", lambda: False)
+    window._pointer = at[0]
+    window._feel_mouse(app.time.monotonic())
+    assert not window._hand_on_mouse()
+    at[0] = app.QPoint(60, 10)
+    window._feel_mouse(app.time.monotonic())
+    assert window._hand_on_mouse()
+    window._hand_moved -= app.HAND_STILL
+    assert not window._hand_on_mouse()
+    window._moving = app.Future()  # our own moves are not the user's
+    at[0] = app.QPoint(300, 300)
+    window._feel_mouse(app.time.monotonic())
+    assert not window._hand_on_mouse()
+
+
+def test_esc_switches_auto_play_off(window):
+    window.auto.setChecked(True)
+    assert window.options.auto_move and not window.auto_text.isHidden()
+    window._escape._pressed()
+    window._tick()
+    assert not window.auto.isChecked() and window.auto_text.isHidden()
+
+
+def test_a_hand_on_the_mouse_does_not_switch_auto_play_off(window):
+    class Hands:
+        def set_time(self, _seconds):
+            pass
+
+        def play(self, *_move):
+            raise app.MouseTaken()
+
+    window.mouse = Hands()
+    window.area, window.options.auto_move = app.QRectF(0, 0, 400, 400), True
+    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is False
+    assert window.options.auto_move and window._hand_on_mouse()
+
+
+def test_a_click_during_a_move_switches_auto_play_off(window):
+    class Hands:
+        def set_time(self, _seconds):
+            pass
+
+        def play(self, *_move):
+            raise app.MouseClicked()
+
+    window.mouse = Hands()
+    window.auto.setChecked(True)
+    window.area = app.QRectF(0, 0, 400, 400)
+    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is False
+    window.area = None
+    window._tick()
+    assert not window.auto.isChecked()

@@ -2,6 +2,10 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **Auto-play could hardly be switched off.** It overwrote the user's hand 80 times a second, looked
+  for it only between two glides, left the pointer on the board, and switched itself off when it did
+  notice, so the user's click switched it on again. Rule: whatever takes over the mouse or keyboard
+  must be tried with someone fighting it, in the middle of the action, not only watched at work.
 - **A release stopped because the tests crashed on a Mac.** The glass code had gone to `main` with
   `[skip ci]`, and the tests had only run on Linux. Offscreen Qt has no real Mac window, and asking
   for one crashed. Rule: run a change that calls into macOS on a Mac (a `try-` branch) before it

@@ -31,7 +31,7 @@ from .menu import Menu
 from .openings import Gambit, Plan
 from .overlay import GOLD, AreaPicker, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
-from .screen import Capture, Mouse, MouseTaken, button_down, to_logical, to_native
+from .screen import Capture, Escape, Mouse, MouseClicked, MouseTaken, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .vision import Rect, find_board, same
@@ -39,6 +39,7 @@ from .welcome import Welcome
 from .widgets import Dial, Fold, Row, Segments, Switch
 
 TICK_MS = 40
+HAND_STILL = 0.8  # seconds without the user moving the mouse before Auto-play takes it
 ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
@@ -183,12 +184,16 @@ class Window(Pane):
         self._face: tuple = ()  # what the icon in the Dock or taskbar shows
         self._last_face = float("-inf")
         self.tray: Optional[QSystemTrayIcon] = None
+        self._pointer = QCursor.pos()
+        self._hand_moved = float("-inf")  # when the user last moved the mouse
+        self._moving: Optional["Future[Optional[bool]]"] = None  # the move being played
+        self._escape = Escape(lambda: setattr(self.options, "auto_move", False))
 
         path = find_engine(self.engine_path)
         self.controller = Controller(
             self._grab_board, self.view, self._play_on_screen,
             Engine(path) if path else None, GameTracker(GAMES), self.options, TEMPLATES,
-            self.plan, button_down, self.history,
+            self.plan, button_down, self.history, self._hand_on_mouse,
         )
         self._build()
         self._apply_strength()
@@ -295,7 +300,8 @@ class Window(Pane):
 
         # One switch and one quiet row of buttons.
         self.auto = Switch()
-        self.auto.setToolTip("Plays the move with your mouse. Move the mouse to take over.\n"
+        self.auto.setToolTip("Plays the move with your mouse. It lets go when you move the mouse.\n"
+                             "Press Esc to switch it off.\n"
                              "Not for games against people: chess sites ban engine help.")
         self.auto.toggled.connect(self._auto_toggled)
         auto_row = Row(self.auto.click)  # a click anywhere in the row will do
@@ -303,6 +309,10 @@ class Window(Pane):
         auto_line = QHBoxLayout(auto_row)
         auto_line.setContentsMargins(4, 0, 4, 0)
         auto_line.addWidget(QLabel("Auto-play"), 1)
+        self.auto_text = QLabel("Esc stops it")
+        self.auto_text.setObjectName("detail")
+        self.auto_text.hide()
+        auto_line.addWidget(self.auto_text)
         auto_line.addWidget(self.auto)
         self.level = Segments(("Full", "Match them", "Set Elo"))
         self.level.setToolTip("How strong the engine plays.\n"
@@ -685,6 +695,9 @@ class Window(Pane):
             if self._give_front():
                 self._leave_until = 0.0
         self._show_face(now)
+        self._feel_mouse(now)
+        if self.auto.isChecked() and not self.options.auto_move:
+            self.auto.setChecked(False)
         if self.paused or picking:
             return
         try:
@@ -692,6 +705,17 @@ class Window(Pane):
         except Exception as error:
             self._toggle(paused=True)
             self._say("Something went wrong", f"Press Resume to try again. Reason: {error}")
+
+    def _feel_mouse(self, now: float) -> None:
+        """Note when the user moves the mouse. We put the pointer back where it was."""
+        if self._moving is not None and not self._moving.done():
+            return
+        at = QCursor.pos()
+        if (at - self._pointer).manhattanLength() > 6:
+            self._pointer, self._hand_moved = at, now
+
+    def _hand_on_mouse(self) -> bool:
+        return button_down() or time.monotonic() - self._hand_moved < HAND_STILL
 
     def _step(self, now: float) -> None:
         if self.area is None:
@@ -714,8 +738,6 @@ class Window(Pane):
                 self._seen_rating, self._misses = None, 0  # the old rating holds until then
                 self._last_rating = float("-inf")
         self._look_for_rating(now)
-        if self.auto.isChecked() and not self.options.auto_move:
-            self.auto.setChecked(False)
         self._show_state()
 
     def _show_state(self) -> None:
@@ -768,7 +790,7 @@ class Window(Pane):
                                 self.area.y() + self.area.height() / 2)
         return focus.give_back(middle, from_anyone)
 
-    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[None]":
+    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[Optional[bool]]":
         if self.mouse is None:
             self.mouse = Mouse()
         area = self.area
@@ -780,17 +802,27 @@ class Window(Pane):
         was_in_front = self._give_front(from_anyone=True)
         self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
 
-        def work() -> None:
+        def stopped() -> bool:
+            return self.paused or self.area is not area or not self.options.auto_move
+
+        def work() -> Optional[bool]:
+            """False if the move was not played to its end."""
             if was_in_front:
                 time.sleep(0.25)  # until the browser is really in front
-            if self.paused or self.area is not area or not self.options.auto_move:
-                return  # paused, switched off or moved in the meantime
+            if stopped():
+                return False
             try:
-                self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
-            except MouseTaken:
-                raise RuntimeError("You moved the mouse") from None
+                self.mouse.play(point(start), point(end), promotion and point(promotion), drag,
+                                stopped)
+            except MouseTaken as taken:
+                self._hand_moved = time.monotonic()
+                if isinstance(taken, MouseClicked):  # most likely meant for the switch
+                    self.options.auto_move = False
+                return False
+            return None
 
-        return self._hands.submit(work)
+        self._moving = self._hands.submit(work)
+        return self._moving
 
     # ------------------------------------------------------------- buttons
 
@@ -808,6 +840,8 @@ class Window(Pane):
             return
         self.options.auto_move = on
         self.pace_row.open(on)
+        self.auto_text.setVisible(on)
+        self._escape.watch(on)
         if on:
             self.controller.auto_problem = ""
             self._step_back()
@@ -926,6 +960,8 @@ class Window(Pane):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.timer.stop()
+        self.options.auto_move = False  # lets go of the mouse
+        self._escape.watch(False)
         store.update(SETTINGS, place=[self.x(), self.y()])
         self.view.close()
         if self.tray:

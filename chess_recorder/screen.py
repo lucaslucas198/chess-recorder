@@ -5,12 +5,15 @@ Linux. Qt uses logical coordinates, so `to_native` / `to_logical` convert.
 """
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from collections import deque
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, Deque, Optional, Tuple
 
 import cv2
 import mss
@@ -104,14 +107,87 @@ def button_down() -> bool:
         return False
 
 
+def _escape_probe() -> Callable[[], bool]:
+    """How to ask whether Esc is down on this system, whichever app is in front."""
+    if MAC:
+        import Quartz
+
+        state = Quartz.kCGEventSourceStateCombinedSessionState
+        return lambda: bool(Quartz.CGEventSourceKeyState(state, 53))
+    if sys.platform == "win32":
+        import ctypes
+
+        return lambda: bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+    from Xlib import display
+
+    link = display.Display()
+    key = link.keysym_to_keycode(0xFF1B)
+    return lambda: bool(link.query_keymap()[key // 8] & 1 << key % 8)
+
+
+class Escape:
+    """Calls `pressed` when Esc goes down in any app, while it is watching."""
+
+    def __init__(self, pressed: Callable[[], None]) -> None:
+        self._pressed = pressed
+        self._watching: Optional[threading.Event] = None  # set to end the watch
+        self._monitor = None
+
+    def watch(self, on: bool) -> None:
+        if on == (self._watching is not None):
+            return
+        if not on:
+            self._watching.set()
+            self._watching = None
+        else:
+            self._watching = threading.Event()
+            threading.Thread(target=self._look, args=(self._watching,), daemon=True).start()
+        if MAC:
+            self._ask_the_mac(on)
+
+    def _look(self, over: threading.Event) -> None:
+        try:
+            down = _escape_probe()
+            while not over.wait(0.02):
+                if down():
+                    self._pressed()
+                    return
+        except Exception:  # only a convenience: the switch and the mouse stop it too
+            pass
+
+    def _ask_the_mac(self, on: bool) -> None:
+        """The Mac's own way to hear keys. It needs Accessibility, as clicking does."""
+        try:
+            from AppKit import NSEvent, NSEventMaskKeyDown
+
+            if self._monitor is not None:
+                NSEvent.removeMonitor_(self._monitor)
+                self._monitor = None
+            if on:
+                self._monitor = NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
+                    NSEventMaskKeyDown,
+                    lambda event: self._pressed() if event.keyCode() == 53 else None)
+        except Exception:
+            self._monitor = None
+
+
 class MouseTaken(Exception):
-    """The user moved the mouse while a move was being played."""
+    """The user moved the mouse, or stopped auto-play, while a move was being played."""
+
+
+class MouseClicked(MouseTaken):
+    """The user clicked meanwhile. The pointer was not where they meant to click."""
 
 
 class Mouse:
-    """Moves pieces like a hand: click the piece, click the square."""
+    """Moves pieces like a hand: click the piece, click the square, go back.
+
+    It lets go as soon as the user touches the mouse.
+    """
 
     HOLD = 0.04  # seconds the button stays down; less can go unnoticed by a page
+    STEP = 0.012
+    HOME = 0.12  # seconds to go back to where the pointer was
 
     def __init__(self) -> None:
         self.set_time(1.2)
@@ -119,7 +195,24 @@ class Mouse:
 
         self._button = mouse.Button.left
         self._mouse = mouse.Controller()
-        self._at: Optional[Point] = None
+        self._stopped: Callable[[], bool] = lambda: False
+        # Where we put the pointer last. The system may report a place a little late.
+        self._trail: Deque[Point] = deque(maxlen=8)
+        if MAC:
+            try:  # or the Mac may ignore the real mouse for 0.25 s after each of our moves
+                import Quartz
+
+                Quartz.CGSetLocalEventsSuppressionInterval(0.0)
+            except Exception:
+                pass
+
+        self._forget()
+
+    def _forget(self) -> None:
+        self._trail.clear()
+        self._drift = 0.0
+        self._pressing = False  # is it our own finger on the button?
+        self._clicked = 0  # how many looks in a row showed the user's
 
     def set_time(self, seconds: float) -> None:
         """How long a whole move should take."""
@@ -127,53 +220,97 @@ class Mouse:
         self._glide_time = spare * 0.36  # to travel to a square, twice
         self._pause = spare * 0.28  # between picking the piece and picking the square
 
-    def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool) -> None:
-        self._at = None
-        self._glide(start)
+    def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool,
+             stopped: Callable[[], bool] = lambda: False) -> None:
+        self._stopped = stopped
+        self._forget()
+        home = self._mouse.position
+        self._glide(start, self._glide_time)
         if drag:
-            self._mouse.press(self._button)
-            try:
-                time.sleep(self.HOLD)
-                self._glide(end)
-                time.sleep(self.HOLD)
-            finally:
-                self._mouse.release(self._button)
+            self._drag(start, end)
         else:
             self._click()
-            time.sleep(self._pause)
-            self._glide(end)
+            self._rest(self._pause)
+            self._glide(end, self._glide_time)
             self._click()
         if promotion:
-            time.sleep(max(0.3, self._pause))  # the piece menu needs a moment to open
-            self._glide(promotion)
+            self._rest(max(0.3, self._pause))  # the piece menu needs a moment to open
+            self._glide(promotion, self._glide_time)
             self._click()
+        try:
+            self._glide(home, self.HOME)
+        except MouseClicked:
+            raise
+        except MouseTaken:
+            pass  # the move is done, and the user has the mouse
+
+    def _drag(self, start: Point, end: Point) -> None:
+        self._pressing = True
+        self._mouse.press(self._button)
+        try:
+            self._rest(self.HOLD)
+            self._glide(end, self._glide_time)
+            self._rest(self.HOLD)
+        except MouseTaken:
+            self._put(start)  # never drop the piece just anywhere
+            time.sleep(self.HOLD)
+            raise
+        finally:
+            self._mouse.release(self._button)
+            self._pressing = False
 
     def _click(self) -> None:
-        time.sleep(self.HOLD)
-        self._check()
+        self._rest(self.HOLD)
+        self._arrived()
         self._mouse.press(self._button)
         time.sleep(self.HOLD)
         self._mouse.release(self._button)
 
-    def _glide(self, target: Point) -> None:
-        self._check()
+    def _put(self, place: Point) -> None:
+        place = (round(place[0]), round(place[1]))
+        self._trail.append(place)
+        self._mouse.position = place
+
+    def _glide(self, target: Point, seconds: float) -> None:
+        self._feel()
         x, y = self._mouse.position
-        steps = max(1, round(self._glide_time / 0.012))
+        steps = max(1, round(seconds / self.STEP))
         for step in range(1, steps + 1):
             t = step / steps
             t = t * t * (3 - 2 * t)  # starts and stops gently
-            self._at = (x + (target[0] - x) * t, y + (target[1] - y) * t)
-            self._mouse.position = (round(self._at[0]), round(self._at[1]))
-            time.sleep(0.012)
-        self._check()
+            self._put((x + (target[0] - x) * t, y + (target[1] - y) * t))
+            time.sleep(self.STEP)
+            self._feel()
+        self._arrived()
 
-    def _check(self) -> None:
-        """Stop if the user has taken the mouse."""
-        if self._at is None:
-            return
-        for _ in range(5):  # the system may report the position a little late
+    def _rest(self, seconds: float) -> None:
+        until = time.monotonic() + seconds
+        while (left := until - time.monotonic()) > 0:
+            time.sleep(min(left, self.STEP))
+            self._feel()
+
+    def _off(self) -> float:
+        """How far the pointer is from every place we put it lately."""
+        x, y = self._mouse.position
+        return min(math.hypot(x - a, y - b) for a, b in self._trail)
+
+    def _feel(self) -> None:
+        """Let go when a hand pulls at the mouse, also while we are moving it."""
+        if self._stopped():
+            raise MouseTaken()
+        self._clicked = self._clicked + 1 if not self._pressing and button_down() else 0
+        if self._clicked == 3:
+            raise MouseClicked()
+        if self._trail:
+            self._drift = max(0.0, self._drift + min(self._off() - 2, 8))
+            if self._drift > 15:
+                raise MouseTaken()
+
+    def _arrived(self) -> None:
+        """Never click beside the square."""
+        for _ in range(5):
             x, y = self._mouse.position
-            if abs(x - self._at[0]) <= 25 and abs(y - self._at[1]) <= 25:
+            if math.hypot(x - self._trail[-1][0], y - self._trail[-1][1]) <= 25:
                 return
             time.sleep(0.02)
         raise MouseTaken()
