@@ -283,12 +283,15 @@ class Window(Pane):
         self.opening.hide()
         self.offered: List[Gambit] = []
         self.offer = button("", self._take_offer, "offer")
+        self.offer.setFixedHeight(28)
         self.offer.hide()
         self.fix = button("", self._fix, "main", opens=True)
         self.fix.hide()
         card = QWidget()
         card.setObjectName("card")
         card.setFixedWidth(270)
+        # Room for one line below the move, or the switch would jump away from under the pointer.
+        card.setMinimumHeight(14 + 52 + 10 + 28 + 14)
         inside = QVBoxLayout(card)
         inside.setContentsMargins(14, 14, 14, 14)
         inside.setSpacing(10)
@@ -783,7 +786,7 @@ class Window(Pane):
             self.opening.ensurePolished()  # or the first name is measured in another font
             self.opening.setText(self.opening.fontMetrics().elidedText(
                 name, Qt.TextElideMode.ElideRight, 240))
-            self.opening.setVisible(bool(name))
+        self.opening.setVisible(bool(name) and not self.offered)  # one line at a time
 
     def _follow_board(self) -> bool:
         """The page may have been scrolled or closed. False if the board is gone."""
@@ -1024,14 +1027,16 @@ def main() -> int:
 
         return run()
     saved, windows = store.load(SETTINGS), []
+    updates = Updates()  # from the very start, so that a fix gets through whatever happens next
+    updates.start()
+    app.aboutToQuit.connect(updates.finish)
 
     def start() -> None:
         store.update(SETTINGS, welcomed=True)
         window = Window()  # loaded first, so that the menu never stutters
         if window.controller.engine:  # also when only the menu was open
             app.aboutToQuit.connect(window.controller.engine.close)
-        window.updates.start()
-        app.aboutToQuit.connect(window.updates.finish)
+        window.updates = updates
         windows.extend((window, Menu(window.place, window.begin)))
         windows[-1].begin()
 

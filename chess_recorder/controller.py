@@ -414,7 +414,7 @@ class Controller:
             return
         slip = self.history.slip(board) if self.history else None
         if slip and slip.san != board.san(analysis.move):
-            detail = f"Last time {slip.san} went wrong here"
+            detail = f"{slip.san} went wrong before"
         else:
             detail = verdict(share, analysis.label)
         self._say(describe(board, analysis.move), detail)

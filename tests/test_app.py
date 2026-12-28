@@ -544,3 +544,25 @@ def test_against_the_very_best_it_plays_its_best(window):
         window._apply_strength()
         assert chosen[-1] == elo
     assert window.level_text.text() == "They are 3600, I play my best"
+
+
+def test_the_switch_stays_where_it_is_during_a_game(window):
+    def place():
+        window.adjustSize()
+        app.QApplication.processEvents()
+        return window.auto.mapTo(window, app.QPoint(0, 0)).y()
+
+    window.show()
+    window._say("Pawn to e4", "Even game", "P")
+    seen = [place()]
+    window.opening.setText("Italian Game")
+    window.opening.show()
+    seen.append(place())
+    window._say("Their turn", "You're winning")
+    seen.append(place())
+    window.opening.hide()
+    window._offer(gambits()[:2])
+    seen.append(place())
+    window._say("Pawn takes e8, queen", "Rd1 went wrong before", "P")
+    seen.append(place())
+    assert len(set(seen)) == 1, seen

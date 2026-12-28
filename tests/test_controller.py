@@ -408,7 +408,7 @@ def test_learns_from_a_recorded_game(make, tmp_path):
     for san in ("e4", "e5"):
         site.board.push_san(san)
         clock.run(0.6)
-    assert controller.detail == "Last time g4 went wrong here" and site.arrow
+    assert controller.detail == "g4 went wrong before" and site.arrow
 
 
 @pytest.mark.parametrize("bottom, won", [(chess.WHITE, False), (chess.BLACK, True)])

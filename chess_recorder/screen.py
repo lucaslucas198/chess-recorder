@@ -295,7 +295,8 @@ class Mouse:
         while t < 1:
             self._nap(min(self._due, time.monotonic() + self.STEP))
             self._feel()
-            t = min(1.0, (time.monotonic() - begin) / seconds)
+            now = time.monotonic()
+            t = 1.0 if now >= self._due else (now - begin) / seconds
             smooth = t * t * (3 - 2 * t)  # starts and stops gently
             self._put((x + (target[0] - x) * smooth, y + (target[1] - y) * smooth))
 
@@ -307,10 +308,8 @@ class Mouse:
                 self._feel()
 
     def _nap(self, until: float) -> None:
-        if not self._hurry:
-            time.sleep(max(0.0, until - time.monotonic()))
-        while time.monotonic() < until:
-            time.sleep(0)
+        while (left := until - time.monotonic()) > 0:
+            time.sleep(0 if self._hurry else min(left, 0.002))
 
     def _off(self) -> float:
         """How far the pointer is from every place we put it lately."""

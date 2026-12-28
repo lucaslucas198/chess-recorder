@@ -2,6 +2,9 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **The switch moved away from under the pointer.** The name of the opening appeared above it and
+  pushed it down, just when someone wanted to click it. Rule: during a game nothing above a control
+  may change its height; lines that come and go get a fixed place.
 - **Speed 0.3 took 0.8 seconds.** The setting covered only the arrow and the mouse; noticing the
   move, waiting, fading and thinking came on top, and the test measured only our own part. Rule: a
   number the user sets is measured from outside, in the real app, the way the user would time it.

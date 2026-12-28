@@ -23,9 +23,9 @@ P
 echo '{"welcomed": true}' > "$home/data/settings.json"
 echo "before: $(version), $(rule)"; before=$(rule)
 pkill -x "Chess Recorder" && sleep 2 || true
-open --env "CHESS_RECORDER_LATEST=file://$work/latest" "$app"
+open --stderr "$work/said" --env "CHESS_RECORDER_LATEST=file://$work/latest" "$app"
 for _ in $(seq 60); do [ -f "$home/update/$1" ] && break; sleep 1; done
-ls -l "$home/update"; sleep 3
+ls -lR "$home/update" || true; pgrep -lx "Chess Recorder" || true; cat "$work/said" || true; sleep 3
 osascript -e 'tell application id "io.github.lucaslucas198.chess-recorder" to quit'
 for _ in $(seq 90); do [ "$(version 2>/dev/null)" = 99.0 ] && break; sleep 1; done
 cat "$home/update/log.txt"

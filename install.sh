@@ -46,9 +46,19 @@ sign_here() {
   fi
   word=$(cat "$home/word")
   name=$(/usr/bin/openssl x509 -in "$home/name.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+  # codesign only finds a key in the keychains this Mac searches, so ours joins them for a moment.
+  local -a before=(); local one good=0
+  while IFS= read -r one; do
+    one=${one#*\"}; one=${one%\"*}
+    [ "$one" = "$keys" ] || before+=("$one")
+  done < <(security list-keychains -d user)
+  [ ${#before[@]} -gt 0 ] || return 1  # never leave the Mac without its own
+  security list-keychains -d user -s "${before[@]}" "$keys"
   security unlock-keychain -p "$word" "$keys" &&
-    codesign --force --timestamp=none --keychain "$keys" --sign "$name" "$1" &&
-    codesign --verify --strict "$1"
+    codesign --force --timestamp=none --sign "$name" "$1" &&
+    codesign --verify --strict "$1" || good=1
+  security list-keychains -d user -s "${before[@]}"
+  return $good
 }
 
 main() {
