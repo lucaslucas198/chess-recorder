@@ -25,7 +25,12 @@ FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
 WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
 WEAKEST, OWN_WEAKEST, STRONGEST = 400, 1320, 3190  # Stockfish's own levels start at 1320
-# Below that it rates every move at a glance, and a move is drawn from those with this much
+# Stockfish's own steps are uneven: its 2100 beats its 1900 as if there were 106 points between
+# them. This is how strong each of its levels was, counted up from 1320, against the levels next to
+# it (about 5,000 games, give or take 30 to 90 points a step). Above 2700 it is not measured.
+SCALE = ((1320, 1320), (1548, 1500), (1723, 1700), (1867, 1900), (1973, 2100), (2094, 2300),
+         (2319, 2500), (2625, 2700), (3190, 3190))
+# Below 1320 it rates every move at a glance, and a move is drawn from those with this much
 # spread, in centipawns. Measured in about 1,700 games that lead down from 1320 step by step.
 SPREAD = ((285, 300), (470, 220), (660, 170), (850, 130), (1040, 100), (1186, 80), (1320, 63))
 
@@ -35,6 +40,11 @@ class Analysis(NamedTuple):
     white_share: float  # White's chance of winning, 0 to 1
     label: str  # short score for the bar, from the leader's side: "1.3" or "M3"
     final: bool
+
+
+def level_for(elo: int) -> int:
+    """What to ask of Stockfish, so that 200 points more win as often as they should."""
+    return round(float(np.interp(elo, *zip(*SCALE))))
 
 
 def depth_needed(elo: int) -> int:
@@ -145,10 +155,10 @@ class Engine:
         if "UCI_Elo" in process.options:
             limited = elo is not None and elo >= OWN_WEAKEST
             process.configure({"UCI_LimitStrength": limited,
-                               "UCI_Elo": elo if limited else OWN_WEAKEST})
+                               "UCI_Elo": level_for(elo) if limited else OWN_WEAKEST})
         chosen = _easy_move(process, board, elo) if elo and elo < OWN_WEAKEST else None
         enough = min(WEAK_THINK_TIME, self.think_time) if elo else self.think_time
-        deep = depth_needed(elo) if elo and not chosen else 0
+        deep = depth_needed(level_for(elo)) if elo and not chosen else 0
         # The highest levels may take longer, or they would be weaker than their number.
         limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
         with process.analysis(board, limit) as analysis:

@@ -24,17 +24,8 @@ import AppKit,objc
 def tree(w):
     v=objc.objc_object(c_void_p=int(w.winId())).window(); print(type(w).__name__,"glass",w.property("glass"),[s.className() for s in v.contentView().superview().subviews()],"opaque",v.isOpaque(),flush=True)
 
-NEW=platform.mac_ver()[0].startswith("26"); G=glass
-import re
+
 w=A.Window(); w.timer.stop(); w.move(60,60); w._say("Knight to f3","Slightly better","N"); w.opening.setText("Italian Game"); w.opening.show(); w.strength=1; w.level.set_now(1); w.opponent=1523; w._apply_strength()
-w.show(); wait(3); tree(w)
-def back(): return next(v for v in objc.objc_object(c_void_p=int(w.winId())).window().contentView().superview().subviews() if v.className() in ("NSGlassEffectView","NSVisualEffectView"))
-V=back(); n=0
-kinds=[("style",0),("style",1)] if NEW else [("mat",m) for m in (13,15,21,6)]
-for kind,k in kinds:
-    if kind=="style": V.setStyle_(k)
-    else: V.setMaterial_(k)
-    for a_ in ((.10,.25,.40,.52) if NEW else (.15,.35)):
-        w.setStyleSheet(re.sub(r'(glass="true"\] \{ background: rgba\(18, 21, 28, )[0-9.]+',lambda m:m[1]+str(a_),A.STYLE)); wait(1.0)
-        os.system(f"screencapture -x -R 40,40,340,330 {out}/{n}_{kind}{k}_{a_}.png"); n+=1; print(n,kind,k,a_,flush=True)
-os._exit(0)
+w.show(); wait(3); tree(w); wl=Welcome(lambda:None,A.STYLE); wl.move(420,60); wl.show(); tree(wl); snap("main"); wl.hide()
+w._toggle_more(); wait(1); snap("more"); g=GambitWindow(w.plan,w.history,lambda:None,lambda:None,A.STYLE); g.move(330,60); g.show(); tree(g); snap("gambits"); g.hide(); w._toggle_more(); wait(.5)
+cpu("main window at rest"); w.hide(); m=A.Menu(lambda:QRect(60,60,320,300),lambda:None); m.begin(); wait(2); snap("menu"); cpu("menu"); os._exit(0)

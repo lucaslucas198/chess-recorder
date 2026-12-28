@@ -119,6 +119,10 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python try/glass.py out-glass
         timeout-minutes: 3
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - if: always()
+        run: for r in old13 . old13 .; do ln -sfn "$PWD/engine" old13/engine; python try/speed.py $r 2>&1 | grep "core\|rror"; done
+        timeout-minutes: 4
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: "glass-${{ matrix.runner }}", path: out-glass}
