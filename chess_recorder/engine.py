@@ -201,7 +201,7 @@ class Engine:
         if latest and self._wanted is None:
             found = _analysis(latest, True, second)
             if chosen and chosen != found.move:  # then the best one is the other good move
-                found = found._replace(move=chosen, second=found.move if self.lines > 1 else None)
+                found = found._replace(move=chosen, second=_elsewhere(found.move, chosen) if self.lines > 1 else None)
             self._answer = (fen, elo, found)
 
 
@@ -218,10 +218,17 @@ def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int)
     return max((info for info in glance if info.get("pv")), key=worth)["pv"][0]
 
 
+def _elsewhere(second: Optional[chess.Move], best: chess.Move) -> Optional[chess.Move]:
+    """A pawn that becomes another piece would lie right under the first arrow."""
+    if second and (second.from_square, second.to_square) != (best.from_square, best.to_square):
+        return second
+    return None
+
+
 def _analysis(info: chess.engine.InfoDict, final: bool,
               second: Optional[chess.Move] = None) -> Analysis:
     best = info["pv"][0]
-    second = second if second != best else None
+    second = _elsewhere(second, best)
     score = info["score"].white()
     mate = score.mate()
     if mate is not None:

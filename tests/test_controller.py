@@ -557,6 +557,32 @@ def test_a_move_waits_until_the_button_is_up(make):
     assert controller.tracker.moves_text() == "1. a3"
 
 
+def test_a_slow_computer_starts_its_moves_earlier(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=0.5)
+    clock.step = 0.015
+    real, late = site.play, []
+
+    def play(*move):
+        """The clicks take 0.06 s longer than they should."""
+        real(*move)
+        done = clock.now + MOUSE_TIME + 0.06
+        late.append(done - controller._turn_since - 0.5)
+        return app_future(done)
+
+    controller.play = play
+    for reply in ("a6", "b6", "c6", "d6", "e6", "f6"):
+        clock.run(1)
+        site.board.push_san(reply)
+    clock.run(1)
+    assert len(late) == 7 and late[0] > 0.05
+    assert all(abs(seconds) < 0.02 for seconds in late[4:])
+    controller._behind = 0.0
+    controller._due, controller._playing = clock.now - 5, app_future(clock.now)
+    controller._finish_playing(clock.now)
+    assert controller._behind == 0  # five seconds is not the computer's fault
+
+
 def thinks(controller, **answers):
     """The engine's answer can be changed from the test."""
     state = {"best": "e2e4", "second": "d2d4", "final": True, **answers}

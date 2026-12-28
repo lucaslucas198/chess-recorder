@@ -6,7 +6,7 @@ import sys
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import chess
 import chess.svg
@@ -366,7 +366,8 @@ class Window(Pane):
         below.setContentsMargins(0, 0, 0, 0)
         below.setSpacing(6)
         self.second = Switch()
-        self.second.setToolTip("Shows a purple arrow for the next best move as well.")
+        self.second.setToolTip("Shows a purple arrow for the next best move as well.\n"
+                               "Below full strength it can be the stronger one.")
         self.second.set_now(self.options.second)
         self.second.toggled.connect(self._second_toggled)
         second_row = Row(self.second.click)
@@ -817,7 +818,7 @@ class Window(Pane):
                                 self.area.y() + self.area.height() / 2)
         return focus.give_back(middle, from_anyone)
 
-    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[Optional[bool]]":
+    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[Union[float, bool, None]]":
         if self.mouse is None:
             self.mouse = Mouse()
         area = self.area
@@ -828,14 +829,14 @@ class Window(Pane):
 
         was_in_front = self._give_front(from_anyone=True)
 
-        def work() -> Optional[bool]:
-            """False if it didn't begin."""
+        def work() -> Union[float, bool, None]:
+            """When it was done, or False if it didn't begin."""
             if was_in_front:
                 time.sleep(0.25)  # until the browser is really in front
             if self.paused or self.area is not area or not self.options.auto_move or button_down():
                 return False
             self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
-            return None
+            return None if was_in_front else time.monotonic()
 
         return self._hands.submit(work)
 

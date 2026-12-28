@@ -125,7 +125,7 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
       - if: always()
-        run: for a in "0 6" "300 10" "1200 10" "300 6 drag"; do python try/drift.py $a; done
+        run: python try/still.py; for a in "300 10" "1200 10" "300 6 drag"; do python try/drift.py $a; done
         timeout-minutes: 3
       - if: always()
         run: bash try/run.sh out-glass/wave python wave | tee wave.txt; python try/times.py < wave.txt; echo "plays $(grep -c PLAY wave.txt), moves $(grep -c 'SITE move' wave.txt)"

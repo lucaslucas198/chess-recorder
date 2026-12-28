@@ -113,3 +113,11 @@ def test_the_button_never_stays_down(mouse, monkeypatch):
         with pytest.raises(RuntimeError):
             mouse.play(START, END, None, drag)
         assert not mouse._mouse.down
+
+
+def test_a_jump_no_hand_could_make_is_ignored(mouse, monkeypatch):
+    # The system says for a while that the pointer is somewhere it was two jumps ago.
+    answers = iter([HOME, HOME, HOME, HOME, HOME, HOME, HOME, HOME])
+    monkeypatch.setattr(Pointer, "position", property(lambda self: next(answers), Pointer.position.fset))
+    mouse.play(START, END, None, False)
+    assert mouse._mouse.at == HOME

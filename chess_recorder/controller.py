@@ -4,7 +4,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Callable, Dict, List, Optional, Protocol, Tuple, Union
 
 import chess
 import cv2
@@ -20,7 +20,8 @@ from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
 SETTLE = 0.05  # seconds for the arrow to leave the screen before reading again
-MOUSE_TIME = 0.09  # seconds the pointer is away to play a move
+MOUSE_TIME = 0.09  # seconds the pointer is away to play a move, if the computer is quick
+MOST_BEHIND = 0.1  # seconds it may start earlier to make up for a slow one
 QUICK = 1.0  # seconds a move; below that it looks more often
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # (half at a quick pace) once played, a move must appear on the board by then
@@ -59,7 +60,7 @@ class Controller:
         self,
         grab: Callable[[], np.ndarray],
         view: View,
-        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[Optional[bool]]"],
+        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[Union[float, bool, None]]"],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
@@ -73,7 +74,9 @@ class Controller:
         self.plan = plan or Plan()
         self.history = history
         self.holding = holding  # is the mouse button down?
-        self._playing: Optional["Future[Optional[bool]]"] = None
+        self._playing: Optional["Future[Union[float, bool, None]]"] = None
+        self._behind = 0.0  # seconds that moves lately came too late
+        self._due: Optional[float] = None  # when the move being played should be done
         self.opening = ""
         self.event = ""  # what happened last on the board
         self.ai = AiReader()
@@ -385,7 +388,7 @@ class Controller:
             most = BEST_THINK_TIME if ours and self.engine.elo is None else THINK_TIME
             self.engine.lines = 2 if ours and self.options.second else 1
             if ours and self.options.auto_move:  # what the mouse leaves of the time
-                left = self._turn_since + self.options.pace - MOUSE_TIME - now
+                left = self._turn_since + self.options.pace - self._lead() - now
                 most = max(0.04, min(most, left - 0.03))
             self.engine.think_time = most
             self.engine.watch(board)
@@ -445,7 +448,7 @@ class Controller:
                 or second != self.second and (settled or self.second is None)):
             self._show_arrow(move, second, gambit, now)
         if (self.options.auto_move and final and not self.holding()
-                and now >= self._turn_since + self.options.pace - MOUSE_TIME):
+                and now >= self._turn_since + self.options.pace - self._lead()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:
@@ -474,6 +477,10 @@ class Controller:
 
     # ------------------------------------------------------------ auto-move
 
+    def _lead(self) -> float:
+        """How long before the end of its time a move has to start."""
+        return MOUSE_TIME + self._behind
+
     def _play(self, now: float) -> None:
         move = self.move
         start = cell_of(move.from_square, self.bottom)
@@ -487,6 +494,7 @@ class Controller:
         self._checked = False
         # Click first; a site that only takes dragging gets that next, and more slowly.
         self._playing = self.play(start, end, promotion, self._attempts > 1)
+        self._due = None if promotion or self._attempts > 1 else self._turn_since + self.options.pace
 
     def _finish_playing(self, now: float) -> bool:
         """The mouse works in the background. True once it is done."""
@@ -499,6 +507,10 @@ class Controller:
             self._attempts = max(0, self._attempts - 1)
             return True
         self._played_at = now
+        if not error and done.result() and self._due:  # it says when it was done
+            late = done.result() - self._due
+            if late < 2 * MOST_BEHIND:  # else it wasn't the computer that took so long
+                self._behind = min(MOST_BEHIND, max(0.0, self._behind + late / 2))
         if error:
             self._stop_auto(str(error))
         elif self.options.quick and self.move is not None:  # don't wait to see it on the board

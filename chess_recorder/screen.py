@@ -184,6 +184,7 @@ class Mouse:
     GAP = 0.028  # seconds for the page to pick the piece
     MENU = 0.25  # seconds for the menu of pieces to open
     SLOWLY = 0.05  # seconds for each step of a drag
+    FASTEST = 5000  # points a second a hand can move the pointer
 
     def __init__(self) -> None:
         from pynput import mouse  # needs a display, so imported on first use
@@ -217,6 +218,7 @@ class Mouse:
     def _away(self) -> Iterator[None]:
         """Leave the place where the hand is, and come back to it."""
         self._home = self._last = self._before = self._mouse.position
+        self._looked = time.monotonic()
         try:
             yield
         finally:
@@ -225,9 +227,12 @@ class Mouse:
 
     def _follow(self) -> None:
         """The hand goes on moving meanwhile. Note how far."""
-        at = self._mouse.position
+        at, now = self._mouse.position, time.monotonic()
+        possible = 30 + self.FASTEST * (now - self._looked)
+        self._looked = now
         late = math.dist(at, self._before) < min(5.0, math.dist(at, self._last))
-        if not late:  # else the system still says where the pointer was before our last jump
+        # Else the system still says where the pointer was before our last jump.
+        if not late and math.dist(at, self._last) < possible:
             self._home = (self._home[0] + at[0] - self._last[0], self._home[1] + at[1] - self._last[1])
 
     def _go(self, what: str, place: Point) -> None:

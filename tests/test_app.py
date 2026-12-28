@@ -484,7 +484,7 @@ def test_auto_play_does_not_click_while_the_user_does(window, monkeypatch):
     monkeypatch.setattr(app, "button_down", lambda: True)
     assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is False
     monkeypatch.setattr(app, "button_down", lambda: False)
-    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is None
+    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) > 0  # when it was done
     assert Hands.played == [((225, 325), (225, 225), None, False)] and window.options.auto_move
 
 
