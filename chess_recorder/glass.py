@@ -6,7 +6,7 @@ goes wrong, the window simply stays dark.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOption, QWidget
 
 from .permissions import MAC
@@ -28,7 +28,8 @@ class Pane(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        if not MAC or self.property("glass"):
+        # Without a real screen, as in the tests, winId is no view and AppKit would crash on it.
+        if QGuiApplication.platformName() != "cocoa" or self.property("glass"):
             return
         try:
             _put_behind(self)

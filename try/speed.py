@@ -1,5 +1,5 @@
 # How much of a processor core the app needs. speed.py ROOT
-import os,sys,time,tempfile; sys.path[:0]=[sys.argv[1],'tests']; from pathlib import Path; T=Path(tempfile.mkdtemp()); os.environ["QT_MAC_SET_RAISE_PROCESS"]="0"
+import os,sys,time,tempfile; sys.path[:0]=[sys.argv[1],'tests']; from pathlib import Path; T=Path(tempfile.mkdtemp()); os.environ["QT_MAC_SET_RAISE_PROCESS"]="0"; os.environ["QT_QPA_PLATFORM"]="cocoa"
 from PySide6.QtWidgets import *; from PySide6.QtCore import *; from PySide6.QtGui import *
 import chess,conftest,numpy as np
 from chess_recorder import app as A
