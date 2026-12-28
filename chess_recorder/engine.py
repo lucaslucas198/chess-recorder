@@ -25,11 +25,12 @@ FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
 WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
 WEAKEST, OWN_WEAKEST, STRONGEST = 400, 1320, 3190  # Stockfish's own levels start at 1320
-# Stockfish's own steps are uneven: its 2100 beats its 1900 as if there were 106 points between
-# them. This is how strong each of its levels was, counted up from 1320, against the levels next to
-# it (about 5,000 games, give or take 30 to 90 points a step). Above 2700 it is not measured.
-SCALE = ((1320, 1320), (1548, 1500), (1723, 1700), (1867, 1900), (1973, 2100), (2094, 2300),
-         (2319, 2500), (2625, 2700), (3190, 3190))
+# (how strong it plays, what to ask for). How far Stockfish looks ahead decides nearly all of its
+# strength, and that is a whole number: asked for 2100 it plays no better than asked for 2000. These
+# are the steps, from 12,686 games between its levels, counted up from 1320: give or take 20 points
+# at the start, 90 at 2600 and a few hundred at 3060. The last one is Stockfish's own word.
+STEPS = ((1320, 1320), (1561, 1500), (1731, 1650), (1871, 1850), (1984, 2000), (2135, 2200),
+         (2277, 2450), (2446, 2600), (2596, 2700), (2785, 2800), (3061, 3000), (3190, 3190))
 # Below 1320 it rates every move at a glance, and a move is drawn from those with this much
 # spread, in centipawns. Measured in about 1,700 games that lead down from 1320 step by step.
 SPREAD = ((285, 300), (470, 220), (660, 170), (850, 130), (1040, 100), (1186, 80), (1320, 63))
@@ -43,8 +44,11 @@ class Analysis(NamedTuple):
 
 
 def level_for(elo: int) -> int:
-    """What to ask of Stockfish, so that 200 points more win as often as they should."""
-    return round(float(np.interp(elo, *zip(*SCALE))))
+    """What to ask of Stockfish for the next move. Between two steps it is now one, now the other."""
+    for (low, weaker), (high, stronger) in zip(STEPS, STEPS[1:]):
+        if elo < high:
+            return stronger if random.random() * (high - low) < elo - low else weaker
+    return STEPS[-1][1]
 
 
 def depth_needed(elo: int) -> int:
@@ -152,13 +156,13 @@ class Engine:
         if board.is_game_over():
             return
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
+        limited = elo is not None and elo >= OWN_WEAKEST
+        level = level_for(elo) if limited else OWN_WEAKEST
         if "UCI_Elo" in process.options:
-            limited = elo is not None and elo >= OWN_WEAKEST
-            process.configure({"UCI_LimitStrength": limited,
-                               "UCI_Elo": level_for(elo) if limited else OWN_WEAKEST})
+            process.configure({"UCI_LimitStrength": limited, "UCI_Elo": level})
         chosen = _easy_move(process, board, elo) if elo and elo < OWN_WEAKEST else None
         enough = min(WEAK_THINK_TIME, self.think_time) if elo else self.think_time
-        deep = depth_needed(level_for(elo)) if elo and not chosen else 0
+        deep = depth_needed(level) if limited else 0
         # The highest levels may take longer, or they would be weaker than their number.
         limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
         with process.analysis(board, limit) as analysis:

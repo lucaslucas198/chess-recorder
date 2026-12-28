@@ -84,8 +84,9 @@ def test_levels():
     assert [depth_needed(elo) for elo in (1320, 1500, 2000, 3000, 3190)] == [1, 2, 5, 14, 19]
     spreads = [spread_for(elo) for elo in range(400, 1321, 40)]
     assert spreads == sorted(spreads, reverse=True) and spreads[-1] == 63
-    asked = [level_for(elo) for elo in range(1320, 3191, 10)]
-    assert asked == sorted(asked) and (asked[0], asked[-1]) == (1320, 3190)
+    assert (level_for(1320), level_for(3190)) == (1320, 3190)
+    average = [sum(level_for(elo) for _ in range(300)) / 300 for elo in range(1320, 3191, 110)]
+    assert average == sorted(average)
 
 
 @pytest.mark.skipif(find_engine() is None, reason="Stockfish is not installed")
