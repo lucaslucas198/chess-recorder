@@ -3,7 +3,7 @@ import pytest
 from chess.engine import Cp, Mate, PovScore
 
 from chess_recorder.engine import (
-    Engine, _analysis, _easy_move, depth_needed, describe, find_engine, spread_for, verdict,
+    Engine, _analysis, _easy_move, depth_needed, describe, find_engine, level_for, spread_for, verdict,
 )
 
 
@@ -84,6 +84,8 @@ def test_levels():
     assert [depth_needed(elo) for elo in (1320, 1500, 2000, 3000, 3190)] == [1, 2, 5, 14, 19]
     spreads = [spread_for(elo) for elo in range(400, 1321, 40)]
     assert spreads == sorted(spreads, reverse=True) and spreads[-1] == 63
+    asked = [level_for(elo) for elo in range(1320, 3191, 10)]
+    assert asked == sorted(asked) and (asked[0], asked[-1]) == (1320, 3190)
 
 
 @pytest.mark.skipif(find_engine() is None, reason="Stockfish is not installed")
