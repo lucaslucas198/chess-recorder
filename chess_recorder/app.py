@@ -202,7 +202,7 @@ class Window(QWidget):
             widget.setCursor(Qt.CursorShape.PointingHandCursor)
             widget.clicked.connect(lambda _checked=False: action())
             if not opens:  # after a click here, the browser should stay in front
-                widget.clicked.connect(lambda _checked=False: focus.give_back())
+                widget.clicked.connect(lambda _checked=False: self._step_back())
             return widget
 
         def label(name: str, height: int) -> QLabel:
@@ -294,7 +294,7 @@ class Window(QWidget):
         pace.addWidget(self.pace_dial, 1)
         self.pace_row, self.elo_row = Fold(pace_row), Fold(self.level_dial)
         for dial in (self.level_dial, self.pace_dial):  # typing needs the front; then give it back
-            dial.number.editingFinished.connect(focus.give_back)
+            dial.number.editingFinished.connect(self._step_back)
         self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
         self.select = button("Select board by hand", self._pick, "soft", opens=True)
@@ -370,7 +370,7 @@ class Window(QWidget):
         self.strength = choice
         self._last_rating = float("-inf")
         self._strength_changed()
-        focus.give_back()
+        self._step_back()
 
     def _elo_moved(self, elo: float) -> None:
         self.elo = round(elo)
@@ -458,6 +458,11 @@ class Window(QWidget):
         self.controller.reset_view()
         self._say("Reading the board…")
         self._step_aside(place.united(self.view.bar.geometry()), screen)
+        # After the start this window is in front. Not while a menu, a question or
+        # a number is being used.
+        typing = any(d.number.hasFocus() for d in (self.pace_dial, self.level_dial))
+        if not (typing or QApplication.activePopupWidget() or QApplication.activeModalWidget()):
+            self._step_back()
 
     def _step_aside(self, board: QRect, screen: QScreen) -> None:
         """Move this window off the board if it covers part of it."""
@@ -592,6 +597,12 @@ class Window(QWidget):
             self._use(*board, by_hand=False)
         return True
 
+    def _step_back(self, from_anyone: bool = False) -> bool:
+        """Leave the front to the browser, or its first click would be lost."""
+        middle = self.area and (self.area.x() + self.area.width() / 2,
+                                self.area.y() + self.area.height() / 2)
+        return focus.give_back(middle, from_anyone)
+
     def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[None]":
         if self.mouse is None:
             self.mouse = Mouse()
@@ -600,7 +611,7 @@ class Window(QWidget):
         def point(cell):
             return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
 
-        was_in_front = focus.give_back()
+        was_in_front = self._step_back(from_anyone=True)
         self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
 
         def work() -> None:
@@ -625,7 +636,7 @@ class Window(QWidget):
         self.pace_row.open(on)
         if on:
             self.controller.auto_problem = ""
-            focus.give_back()
+            self._step_back()
 
     def _open_gambits(self) -> None:
         if self.gambit_window is None:
@@ -643,7 +654,7 @@ class Window(QWidget):
 
     def _gambits_closed(self) -> None:
         self._say("Reading the board…")
-        focus.give_back()
+        self._step_back()
 
     def _offer(self, found: List[Gambit]) -> None:
         """One button for the gambits that fit the position."""
@@ -674,7 +685,7 @@ class Window(QWidget):
             if see_all:
                 self._open_gambits()
                 return  # and leave that window in front
-        focus.give_back()
+        self._step_back()
 
     def _learn(self) -> None:
         """Go through the recorded games, off to the side."""
