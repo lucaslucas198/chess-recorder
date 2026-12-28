@@ -38,4 +38,13 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-NEXT
+1.5.0 brought: a mouse that lets go, Esc, a Speed that is kept, updates that come by themselves.
+
+Still open:
+
+- Nobody has confirmed yet how it does on the user's own Mac: speed at 0.3, the feel of the mouse,
+  and that the permissions stay on after the first update that comes by itself.
+- Chess.com and Lichess themselves were never tested, only a practice page that behaves like them.
+- Not tried: Windows, several screens.
+- The highest Elo levels need longer than Speed 0.3 gives them, so they play below their number there.
+- The piece reader could be trained again with all the board styles collected so far.
