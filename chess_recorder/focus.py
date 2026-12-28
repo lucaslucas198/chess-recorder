@@ -1,11 +1,12 @@
 """Keeps the browser in front on a Mac, so it never needs an extra click.
 
-A Mac sends the first click on a background window to waking it up. So when a
-click on our own window has brought us to the front, we step back again.
+A Mac spends the first click on a background window on waking it up. So when we
+are in front, after starting or a click on our window, we step back again.
 """
 from __future__ import annotations
 
 import os
+from typing import Optional, Tuple
 
 from .permissions import MAC
 
@@ -31,14 +32,37 @@ def remember() -> None:
         pass
 
 
-def give_back() -> bool:
-    """Bring that app to the front again. True if we were in the way."""
-    if not MAC or _previous is None:
+def _under(x: float, y: float):
+    """The app whose window is at this place on the screen, ours not counted."""
+    import Quartz
+    from AppKit import NSRunningApplication
+
+    shown = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+    for window in Quartz.CGWindowListCopyWindowInfo(shown, Quartz.kCGNullWindowID) or []:
+        pid, at = window["kCGWindowOwnerPID"], window["kCGWindowBounds"]
+        if (window.get("kCGWindowLayer") == 0 and pid != os.getpid()
+                and at["X"] <= x < at["X"] + at["Width"]
+                and at["Y"] <= y < at["Y"] + at["Height"]):
+            return NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    return None
+
+
+def give_back(board: Optional[Tuple[float, float]] = None, from_anyone: bool = False) -> bool:
+    """Bring the browser to the front if we are in its way. True if we were.
+
+    `board` is a place on the board: the app there is the right one. Without it
+    the last app in front is taken. `from_anyone` also passes over other apps.
+    """
+    if not MAC:
         return False
     try:
-        if _front().processIdentifier() != os.getpid():
+        front = _front().processIdentifier()
+        if front != os.getpid() and not (from_anyone and board):
             return False
-        _previous.activateWithOptions_(2)  # NSApplicationActivateIgnoringOtherApps
+        app = (board and _under(*board)) or _previous
+        if app is None or app.processIdentifier() == front:
+            return False
+        app.activateWithOptions_(2)  # NSApplicationActivateIgnoringOtherApps
         return True
-    except Exception:
+    except Exception:  # only a convenience
         return False
