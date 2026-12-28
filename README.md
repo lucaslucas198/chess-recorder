@@ -76,8 +76,8 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 press Return. Very fast settings leave Stockfish less time to think.
 
 **Strength** is full, matched to your opponent's rating on the screen, or an Elo
-you set, with the slider or by typing it. Stockfish can't play below 1320, and its ratings are not on the same
-scale as those of chess sites.
+you set from 400 to 3190, with the slider or by typing it. The number is on the scale of chess
+engines. Chess sites each have their own scale, so the same number there can feel stronger or weaker.
 
 **Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
 on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit
@@ -86,7 +86,8 @@ Stockfish's score.
 
 ![Picking a gambit](docs/gambits.png)
 
-**More** has your recorded game, your results so far, and two corrections.
+**More** has your recorded game, your results so far, and buttons to correct the app
+when it has your color or the turn wrong.
 
 The app learns only from games it recorded itself. It shows your record with a
 gambit, offers the ones that go well for you first, and tells you when you are
@@ -116,8 +117,8 @@ in the Mac's menu bar has Auto-play, Pause and Quit close at hand.
 | No board found | Press **Select it by hand** and drag a square around the board. |
 | "One permission" although it is switched on | Quit the app and open it again. If that doesn't help, run the install line again. |
 | "Can't read the board" | Unusual pieces. Open a new game once and it learns them. |
-| Arrow for the wrong color | Can happen if you start in an endgame. **More > Wrong color**. |
-| It thinks it's the wrong turn | **More > Wrong turn**. The next move also corrects it. |
+| Arrow for the wrong color | Can happen if you start in an endgame. **More > I play White** (or Black). |
+| It thinks it's the wrong turn | **More > It's my turn** (or their turn). The next move also corrects it. |
 | Their rating isn't found | It has to be visible above the board or beside its top half. Or set the Elo yourself. |
 | No arrow in a full-screen app | Use a normal window. |
 

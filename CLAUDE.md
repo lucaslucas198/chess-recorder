@@ -10,6 +10,9 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   the rule that prevents it. Read that file before starting work. Keep private details out of it.
 - When something the user wants is unclear, ask them instead of guessing. Say what is unclear in
   plain words and offer choices. Look up facts yourself; only ask what the user alone can decide.
+- Test your own work and fix what fails before calling it done. Save steps that come back as a
+  skill in `.claude/skills/` (there is one for releases). Use helpers side by side only where that
+  really saves time.
 
 @MISTAKES.md
 
@@ -26,6 +29,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/openings.py`, `openings.json`: opening names, gambits, the user's plan
 - `chess_recorder/gambits.py`: the window for picking gambits; `widgets.py`: switch, segments
 - `chess_recorder/rating.py`, `ratings.onnx`: reads the opponent's rating next to the board
+- `chess_recorder/glass.py`: `Pane`, the see-through base of every window but the menu
 - `chess_recorder/focus.py`: keeps the browser in front on a Mac
 - `chess_recorder/history.py`: learns from the recorded games (`games/*.pgn` with scores)
 - `chess_recorder/store.py`: where files are kept, settings; `selftest.py`: `--self-test`
@@ -66,6 +70,11 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every
   reading (`side_lean`), never remembered from an earlier game.
+- On a Mac the system draws the glass behind a `Pane`; the style sheet only tints it. Text must
+  stay readable over a white page.
+- Below 1320 Stockfish has no levels: `_easy_move` picks from a one-move look with random noise.
+- At rest nothing may be worked out again: `Controller._look` hands back the same picture while the
+  screen has not changed, and `differs` is free for the same picture. Keep it that way.
 - Speed matters: the engine streams its answer, so the arrow shows after 0.1 s of
   thinking and is refined until 0.8 s.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
