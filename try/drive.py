@@ -1,7 +1,7 @@
 import sys,time,os,threading; H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+'/..'); out=sys.argv[1]
 os.environ["QT_MAC_SET_RAISE_PROCESS"]="0"
 from pathlib import Path
-from chess_recorder import app as A, permissions
+from chess_recorder import app as A, menu as A_menu, permissions
 A.SETTINGS=Path(out)/"d/s.json"; A.TEMPLATES=Path(out)/"d/p.npz"; A.GAMES=Path(out)/"games"
 from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer
 try: from AppKit import NSWorkspace
@@ -10,8 +10,26 @@ import mss,mss.tools
 def t(): return f"{time.time():.2f}"
 print(t(),"PERM screen",permissions.can_see_screen(),"mouse",permissions.can_use_mouse(),flush=True)
 app=QApplication([]); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
-def at(ms,f): QTimer.singleShot(ms,f)
-w=A.Window(); w.begin()
+LATER=[0]
+def at(ms,f): QTimer.singleShot(ms+LATER[0],f)
+w=A.Window(); menu=A.Menu(w.place,w.begin); LATER[0]=0
+times=[]; paint_=menu.paint
+def timed(p,now,gone): a=time.perf_counter(); paint_(p,now,gone); times.append((a,time.perf_counter()-a,gone))
+menu.paint=timed; menu.begin()
+def press_start():
+    if "black" in sys.argv:
+        from pynput.keyboard import Controller as Keys, Key
+        def tap(): k=Keys(); k.press(Key.space); time.sleep(.05); k.release(Key.space)
+        return hand(tap)
+    c=menu.mapToGlobal(menu.rect().topLeft()); s=A_menu.START.center(); hand(lambda:click(c.x()+A_menu.EDGE+s.x(),c.y()+A_menu.EDGE+s.y()))
+def frames():
+    import statistics as st
+    for name,part in (("menu",[x for x in times if not x[2]]),("way in",[x for x in times if x[2]])):
+        gaps=[(b[0]-a[0])*1000 for a,b in zip(part,part[1:])]; print(t(),"FRAMES",name,len(part),"gap median %.0f ms, longest %.0f ms, painting %.1f ms"%(st.median(gaps),max(gaps),1000*st.median(x[1] for x in part)) if len(gaps)>1 else "",flush=True)
+at(1300,lambda:shot("m1")); at(2000,lambda:(print(t(),"PRESS",flush=True),press_start()))
+for i,ms in enumerate((250,400,600)): at(2150+ms,lambda i=i:shot(f"m{i+2}"))
+at(3500,lambda:(frames(),print(t(),"MAIN visible",w.isVisible(),"menu",menu.isVisible(),"opacity",w.windowOpacity(),"timer",w.timer.isActive(),flush=True)))
+LATER[0]=3200
 o=w.view.show_arrow; h=w.view.hide_arrow
 def show(*a): print(t(),"APP arrow",a,flush=True); return o(*a)
 def hide():

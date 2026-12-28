@@ -41,7 +41,7 @@ def test_asks_for_one_thing_after_the_other(mac):
     assert mac.asked == ["screen"] and "restart" in window.go.text()
     mac.screen = True
     window.check()
-    assert mac.asked == ["screen", "mouse"] and window.go.text() == "Start"
+    assert mac.asked == ["screen", "mouse"] and window.go.text() == "Continue"
     assert not window.screen_step.button.isEnabled() and window.mouse_step.button.isEnabled()
     window._go()  # the mouse can be skipped
     assert started == [1] and mac.restarted == 0
