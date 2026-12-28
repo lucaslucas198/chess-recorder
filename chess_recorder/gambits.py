@@ -1,7 +1,7 @@
 """The window for picking gambits: a list, and a board that plays them through."""
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import chess
 import chess.svg
@@ -13,8 +13,11 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from .glass import Pane
 from .history import History
 from .openings import Gambit, Plan, search
+from .overlay import GOLD, Cell, paint_arrow
+from .vision import cell_of
 from .widgets import Segments, Switch
 
 THUMB = 58
@@ -26,12 +29,9 @@ BOARD_COLOURS = {
 RATING_COLOURS = {"Sound": "#3fb950", "Tricky": "#f0a020", "Risky": "#f0605a"}
 
 
-def board_svg(board: chess.Board, white: bool, arrow: Optional[chess.Move] = None) -> QByteArray:
-    arrows = [chess.svg.Arrow(arrow.from_square, arrow.to_square, color="#f76707")] if (
-        arrow and hasattr(chess.svg, "Arrow")) else (
-        [(arrow.from_square, arrow.to_square)] if arrow else [])
+def board_svg(board: chess.Board, white: bool) -> QByteArray:
     return QByteArray(chess.svg.board(
-        board, orientation=white, coordinates=False, colors=BOARD_COLOURS, arrows=arrows,
+        board, orientation=white, coordinates=False, colors=BOARD_COLOURS,
         lastmove=board.peek() if board.move_stack else None,
     ).encode())
 
@@ -48,6 +48,25 @@ def numbered(gambit: Gambit) -> str:
     for ply, san in enumerate(gambit.sans()):
         parts.append(f"{ply // 2 + 1}. {san}" if ply % 2 == 0 else san)
     return " ".join(parts)
+
+
+class LittleBoard(QSvgWidget):
+    """A board with the same arrow as on the real one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._arrow: Optional[Tuple[Cell, Cell, bool]] = None
+
+    def show_position(self, board: chess.Board, white: bool, coming: Optional[chess.Move]) -> None:
+        self._arrow = coming and (cell_of(coming.from_square, white), cell_of(coming.to_square, white),
+                                  board.piece_at(coming.to_square) is not None)
+        self.load(board_svg(board, white))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._arrow:
+            start, end, takes = self._arrow
+            paint_arrow(QPainter(self), self.width(), start, end, colour=GOLD, takes=takes)
 
 
 _thumbnails: Dict[str, QPixmap] = {}
@@ -118,18 +137,16 @@ class Row(QFrame):
         self._chosen(self.gambit)
 
 
-class GambitWindow(QWidget):
+class GambitWindow(Pane):
     def __init__(self, plan: Plan, history: History, changed: Callable[[], None],
                  closed: Callable[[], None], style: str) -> None:
-        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
+        super().__init__(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.plan, self.history = plan, history
         self._changed, self._closed = changed, closed
         self.rows: Dict[str, Row] = {}
         self.gambit: Optional[Gambit] = None
         self._ply = 0
         self.setWindowTitle("Gambits")
-        self.setObjectName("window")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style)
         self.resize(840, 600)
 
@@ -158,7 +175,7 @@ class GambitWindow(QWidget):
         self.name.setWordWrap(True)
         self.facts = QLabel()
         self.facts.setTextFormat(Qt.TextFormat.RichText)
-        self.board = QSvgWidget()
+        self.board = LittleBoard()
         self.board.setFixedSize(340, 340)
         self.back, self.pause, self.forward = QPushButton("‹"), QPushButton("Pause"), QPushButton("›")
         self.back.setAccessibleName("Previous move")
@@ -257,7 +274,7 @@ class GambitWindow(QWidget):
         coming = None
         if self._ply < len(self.gambit.moves) and board.turn == self.gambit.white:
             coming = chess.Move.from_uci(self.gambit.moves[self._ply])
-        self.board.load(board_svg(board, self.gambit.white, coming))
+        self.board.show_position(board, self.gambit.white, coming)
 
     def _advance(self) -> None:
         if self._ply >= len(self.gambit.moves) + 2:  # rests on the last position a while
@@ -283,7 +300,8 @@ class GambitWindow(QWidget):
         if self.isVisible():
             self._play.start()
 
-    def showEvent(self, _event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
         self._resume()
 
     def hideEvent(self, _event) -> None:  # noqa: N802

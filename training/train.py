@@ -1,19 +1,30 @@
-"""Train the piece classifier. Usage: train.py pieces.npz out.onnx minutes [held,out,sets]"""
-import sys,time,math
-import numpy as np,torch,torch.nn as nn,torch.nn.functional as F
-torch.set_num_threads(4); torch.manual_seed(1)
-src,out,minutes=sys.argv[1],sys.argv[2],float(sys.argv[3]); held=set(sys.argv[4].split(",")) if len(sys.argv)>4 else set()
+"""Train the piece classifier.
+
+Usage: train.py pieces.npz BOARDS out.onnx minutes [held,out,sets]
+BOARDS is a folder with pictures of empty boards, such as wood and marble.
+"""
+import sys,time,math,glob
+import cv2,numpy as np,torch,torch.nn as nn,torch.nn.functional as F
+torch.set_num_threads(3); torch.manual_seed(1)
+src,boards,out,minutes=sys.argv[1],sys.argv[2],sys.argv[3],float(sys.argv[4]); held=set(sys.argv[5].split(",")) if len(sys.argv)>5 else set()
 z=np.load(src); names=[str(n) for n in z["names"]]; bad={"li/disguised","li/firi","li/caliente"}
 D=torch.from_numpy(z["d"][...,[0,1,2,3]]).permute(0,1,4,2,3).float()/255
 tr=[i for i,n in enumerate(names) if n not in bad|held]; te=[i for i,n in enumerate(names) if n in held]
 print(len(tr),"train sets",len(te),"held out",flush=True)
 hexs="f0d9b5 b58863 ebecd0 739552 dee3e6 8ca2ad ececd7 4d6d92 e8e9b7 7d945d ffffdd 86a666 d9e4e8 7b9db2 f0f1f0 8476ba ccb7ae 706677 e6e6e6 aaaaaa ead9b5 a97a65 b8b8b8 757575 f3f3f4 6a9b41 d18b47 ffce9e c3a082 efe7d3 2b2b2b 4a4a4a 648b4b eeeed2 769656".split()
 PAL=torch.tensor([[int(h[i:i+2],16)/255 for i in(4,2,0)] for h in hexs])
+def squares(path):  # all 64, and again a little off, as when a board isn't found to the pixel
+    i=cv2.resize(cv2.imread(path),(480,480),interpolation=cv2.INTER_AREA); i=cv2.copyMakeBorder(i,4,4,4,4,cv2.BORDER_REPLICATE)
+    return [cv2.resize(i[4+60*r+dy:64+60*r+dy,4+60*c+dx:64+60*c+dx],(48,48),interpolation=cv2.INTER_AREA) for dx,dy in((0,0),(3,-2),(-3,3)) for r in range(8) for c in range(8)]
+BOARDS=[torch.from_numpy(np.array(squares(f))).permute(0,3,1,2).float()/255 for f in sorted(glob.glob(boards+"/*"))]; TEX=torch.stack(BOARDS); print(len(TEX),"boards",flush=True)
 yy,xx=torch.meshgrid(torch.linspace(-1,1,48),torch.linspace(-1,1,48),indexing="ij"); rr=(xx**2+yy**2).sqrt()
 R=lambda n,a,b:torch.rand(n,1,1,1)*(b-a)+a
 def batch(sets,n,hard=True):
     y=torch.where(torch.rand(n)<.16,12,torch.randint(0,12,(n,))); s=torch.tensor(sets)[torch.randint(0,len(sets),(n,))]
     c=PAL[torch.randint(0,len(PAL),(n,))]; rnd=torch.rand(n)<.25; c=torch.where(rnd[:,None],torch.rand(n,3)*.8+.2,c); bg=c[:,:,None,None].expand(n,3,48,48)
+    pic=torch.rand(n,1,1,1)<.45; bg=torch.where(pic,TEX[torch.randint(0,len(TEX),(n,)),torch.randint(0,TEX.shape[1],(n,))],bg)
+    # sometimes another colour or contrast, so that it learns wood and not these woods
+    bg=torch.where(pic&(torch.rand(n,1,1,1)<.5),((bg-.5)*R(n,.7,1.4)+.5+(torch.rand(n,3,1,1)-.5)*.3).clamp(0,1),bg)
     grad=(xx[None,None]*R(n,-1,1)+yy[None,None]*R(n,-1,1)); bg=bg+grad*R(n,0,.05)+F.interpolate(torch.randn(n,1,6,48),size=(48,48))*R(n,0,.03)*(torch.rand(n,1,1,1)<.3)
     hl=torch.tensor([[.2,1,1],[.4,.9,.6],[.9,.7,.3],[.3,.3,.95],[.3,.8,.4]])[torch.randint(0,5,(n,))][:,:,None,None]; a=R(n,.2,.6)*(torch.rand(n,1,1,1)<.25); bg=bg*(1-a)+hl*a
     # move dots, capture rings, corner labels

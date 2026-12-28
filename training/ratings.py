@@ -1,10 +1,11 @@
 """Train chess_recorder/ratings.onnx, which reads player ratings off the screen.
 
-Usage: ratings.py FOLDER_WITH_TTF_FONTS [MINUTES]
+Usage: ratings.py FOLDER_WITH_TTF_FONTS OUT.onnx [MINUTES] [FAMILY,FAMILY]
+The families named are never trained on, only tested on.
 It learns from made-up lines of text, drawn small like on chess sites. Letters
 and signs all count as "other": only digits, brackets and gaps are told apart.
 """
-import random, string, sys, time
+import io, random, string, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -50,22 +51,54 @@ def labels(line):
     return [CLASSES.index(c if c in CLASSES else "~") + 1 for c in " ".join(line.split())]
 
 
+def write(pen, x, y, line, font, ink, apart):
+    """Letters one by one, so that they can stand closer together or further apart."""
+    if not apart:
+        pen.text((x, y), line, font=font, fill=ink)
+        return x + font.getlength(line)
+    for sign in line:
+        pen.text((x, y), sign, font=font, fill=ink)
+        x += font.getlength(sign) + apart
+    return x - apart
+
+
+def blob(pen, x, y, size):
+    """A flag, a badge or a dot next to the name."""
+    colour = tuple(random.randint(0, 255) for _ in range(3))
+    width = size * random.uniform(0.5, 1.3)
+    shape = random.choice([pen.ellipse, pen.rectangle])
+    shape((x, y + size * 0.3, x + width, y + size * random.uniform(0.85, 1.05)), fill=colour)
+    return x + width
+
+
 def sample(fonts):
     line = " ".join(text().split())
     size = random.uniform(11, 30)
-    font = ImageFont.truetype(random.choice(fonts), size)
+    file = random.choice(fonts)
+    family = [f for f in fonts if Path(f).name.rsplit("-", 1)[0] == Path(file).name.rsplit("-", 1)[0]]
+    font = ImageFont.truetype(file, size)
+    # The rating is often lighter or smaller than the name.
+    other = ImageFont.truetype(random.choice(family), size * random.uniform(0.85, 1.1)) if random.random() < 0.4 else font
+    apart = size * random.uniform(-0.03, 0.09) if random.random() < 0.5 else 0
     dark = random.random() < 0.6
     back = np.array([random.randint(15, 75) if dark else random.randint(195, 255)] * 3) + np.random.randint(-9, 9, 3)
-    left, top, right, bottom = font.getbbox(line)
-    image = Image.new("RGB", (right + 40, bottom + 40), tuple(int(v) for v in back.clip(0, 255)))
-    pen, x = ImageDraw.Draw(image), 20.0
-    shift = random.random()
-    for part in line.split(" "):  # the rating is often fainter than the name
-        level = random.randint(130, 255) if dark else random.randint(0, 130)
-        ink = tuple(int(v) for v in (level + np.random.randint(-12, 12, 3)).clip(0, 255))
-        pen.text((x + shift, 20 + shift), part, font=font, fill=ink)
-        x += font.getlength(part + " ")
-    x -= font.getlength(" ")
+    image = Image.new("RGB", (int(font.getlength(line) * 2.2 + 12 * size), int(size * 2) + 40),
+                      tuple(int(v) for v in back.clip(0, 255)))
+    pen, x, said = ImageDraw.Draw(image), 20.0 + random.random(), []
+    drop = 20 + random.random()
+    level = [random.randint(130, 255) if dark else random.randint(0, 130)]
+    for number, part in enumerate(line.split(" ")):
+        used = font if number == 0 else other
+        base = drop + font.getmetrics()[0] - used.getmetrics()[0]  # on one line
+        if random.random() < 0.06:
+            x = blob(pen, x, drop, size) + size * random.uniform(0.25, 0.6)
+            said.append("~")
+        if random.random() < 0.6:
+            level.append(random.randint(130, 255) if dark else random.randint(0, 130))
+        ink = tuple(int(v) for v in (level[-1] + np.random.randint(-12, 12, 3)).clip(0, 255))
+        x = write(pen, x, base, part, used, ink, apart) + size * random.uniform(0.24, 0.6) + max(0, apart)
+        said.append(part)
+    line = " ".join(said)
     pixels = np.asarray(image.convert("L"), np.float32)
     ink = np.abs(pixels - pixels[0, 0]) > 25
     rows, cols = np.flatnonzero(ink.any(1)), np.flatnonzero(ink.any(0))
@@ -73,11 +106,19 @@ def sample(fonts):
         return sample(fonts)
     pad = [random.randint(1, 4) for _ in range(4)]
     crop = pixels[max(0, rows[0] - pad[0]):rows[-1] + 1 + pad[1], max(0, cols[0] - pad[2]):cols[-1] + 1 + pad[3]]
+    if random.random() < 0.25:  # the page is zoomed
+        less = random.uniform(0.6, 0.95)
+        small = Image.fromarray(crop).resize((max(4, round(crop.shape[1] * less)), max(6, round(crop.shape[0] * less))), Image.BOX)
+        crop = np.asarray(small)
+    if random.random() < 0.15:  # a stream or a video
+        file = io.BytesIO()
+        Image.fromarray(crop.clip(0, 255).astype(np.uint8)).save(file, "JPEG", quality=random.randint(35, 80))
+        crop = np.asarray(Image.open(file), np.float32)
     scale = HEIGHT / crop.shape[0]
     width = max(4, round(crop.shape[1] * scale))
     if width > WIDTH:
         return sample(fonts)
-    crop = np.asarray(Image.fromarray(crop).resize((width, HEIGHT), Image.BILINEAR))
+    crop = np.asarray(Image.fromarray(crop).resize((width, HEIGHT), Image.BILINEAR), np.float32)
     return normalised(crop), labels(line)
 
 
@@ -131,11 +172,11 @@ class Lines(torch.utils.data.IterableDataset):
 
 def main():
     fonts = sorted(str(p) for p in Path(sys.argv[1]).glob("*.ttf"))
-    minutes = float(sys.argv[2]) if len(sys.argv) > 2 else 8
-    families = sorted({Path(f).name.rsplit("-", 1)[0] for f in fonts})
-    held = set(families[::5])  # never trained on, only tested on
+    target = Path(sys.argv[2])
+    minutes = float(sys.argv[3]) if len(sys.argv) > 3 else 20
+    held = set(sys.argv[4].split(",")) if len(sys.argv) > 4 else set()
     train = [f for f in fonts if Path(f).name.rsplit("-", 1)[0] not in held]
-    test = [f for f in fonts if f not in train]
+    test = [f for f in fonts if f not in train] or train
     print("tested on", sorted(held), flush=True)
     torch.set_num_threads(2)
     net = Net()
@@ -164,8 +205,7 @@ def main():
             said = decode(net(torch.from_numpy(x)[None, None])[0, :, 0].numpy())
             total += 1
             right += said == "".join(CLASSES[c - 1] for c in y)
-    print(f"whole lines right in unseen fonts: {right}/{total}", flush=True)
-    target = Path(__file__).resolve().parent.parent / "chess_recorder" / "ratings.onnx"
+    print(f"whole lines right: {right}/{total}", flush=True)
     torch.onnx.export(net, torch.zeros(1, 1, HEIGHT, WIDTH), str(target), input_names=["lines"],
                       output_names=["scores"], dynamic_axes={"lines": {0: "n"}, "scores": {0: "n"}},
                       opset_version=12, dynamo=False)

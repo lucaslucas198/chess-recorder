@@ -6,13 +6,13 @@ button, and it shrinks into the place of the main window.
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Callable, Optional
 
 import chess
 import chess.svg
 from PySide6.QtCore import QByteArray, QElapsedTimer, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
-    QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient,
+    QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
@@ -37,6 +37,14 @@ QUIET_KEYS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Meta, Qt.Key.Key_
 def _spring(t: float) -> float:
     """From 0 to 1, a little too far, and back."""
     return 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2 if t < 1 else 1.0
+
+
+def _rim(box: QRectF) -> QLinearGradient:
+    """Light along the edge of a piece of glass, most of it at the top."""
+    light = QLinearGradient(box.topLeft(), box.bottomLeft())
+    for where, strength in ((0, 120), (0.35, 26), (1, 52)):
+        light.setColorAt(where, QColor(255, 255, 255, strength))
+    return light
 
 
 def _clear(colour: QColor, strength: float) -> QColor:
@@ -65,6 +73,7 @@ class Menu(QWidget):
         self._last = QSize(CARD)
         self._over = self._held = self._over_close = False
         self._warm = 0.0  # the button under the mouse, 0 to 1
+        self._rest: Optional[QPixmap] = None  # the empty card with its shadow
         self._frames = QTimer(self)
         self._frames.setTimerType(Qt.TimerType.PreciseTimer)
         self._frames.timeout.connect(self._step)
@@ -176,11 +185,10 @@ class Menu(QWidget):
         round_ = 22 - 12 * _part(gone, 0.35, 1)
         card = QPainterPath()
         card.addRoundedRect(self._shape, round_, round_)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for width in range(2, 2 * EDGE, 6):  # the shadow
-            painter.setPen(QPen(QColor(0, 0, 0, 11), width))
-            painter.drawPath(card.translated(0, 3))
-        painter.fillPath(card, DARK)
+        if appear < 1 or self.leaving or gone:
+            self._ground(painter, card)
+        else:  # at rest it is always the same
+            painter.drawPixmap(QPointF(-EDGE, -EDGE), self._resting(painter, card))
         painter.save()
         painter.setClipPath(card)
         if gone < 0.55:
@@ -191,9 +199,30 @@ class Menu(QWidget):
         if gone:
             self._sweep(painter, gone)
         painter.restore()
-        painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
+        painter.setPen(QPen(_rim(self._shape), 1.2))  # like glass
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(card)
+
+    @staticmethod
+    def _ground(painter: QPainter, card: QPainterPath) -> None:
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for width in range(2, 2 * EDGE, 6):  # the shadow
+            painter.setPen(QPen(QColor(0, 0, 0, 11), width))
+            painter.drawPath(card.translated(0, 3))
+        painter.fillPath(card, DARK)
+
+    def _resting(self, painter: QPainter, card: QPainterPath) -> QPixmap:
+        sharp = painter.device().devicePixelRatioF()
+        if self._rest is None or self._rest.devicePixelRatioF() != sharp:
+            self._rest = QPixmap(round(self.width() * sharp), round(self.height() * sharp))
+            self._rest.setDevicePixelRatio(sharp)
+            self._rest.fill(Qt.GlobalColor.transparent)
+            inner = QPainter(self._rest)
+            inner.setRenderHint(QPainter.RenderHint.Antialiasing)
+            inner.translate(EDGE, EDGE)
+            self._ground(inner, card)
+            inner.end()
+        return self._rest
 
     def _board(self, painter: QPainter, seconds: float) -> None:
         """A tilted board that drifts by, with a light running over it."""
@@ -300,6 +329,12 @@ class Menu(QWidget):
         for where, light in ((0, 0), (0.5, 70), (1, 0)):
             shine.setColorAt(where, QColor(255, 255, 255, light))
         painter.fillRect(box, shine)
+        gloss = QLinearGradient(0, box.top(), 0, box.center().y())
+        gloss.setColorAt(0, QColor(255, 255, 255, 70))
+        gloss.setColorAt(1, QColor(255, 255, 255, 0))
+        painter.fillRect(QRectF(box.left(), box.top(), box.width(), box.height() / 2), gloss)
+        painter.setPen(QPen(_rim(box), 1.6))
+        painter.drawRoundedRect(box.adjusted(0.8, 0.8, -0.8, -0.8), 24.2, 24.2)
         font = QFont()
         font.setPixelSize(18)
         font.setWeight(QFont.Weight.Bold)

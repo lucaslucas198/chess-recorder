@@ -31,10 +31,24 @@ class Rect(NamedTuple):
 # --------------------------------------------------------------- finding it
 
 
+def same(a: np.ndarray, b: np.ndarray) -> bool:
+    """True if two pictures are equal in every pixel."""
+    return a.shape == b.shape and cv2.norm(a, b, cv2.NORM_INF) == 0
+
+
 def find_board(image: np.ndarray) -> Optional[Rect]:
     """Locate a board in a BGR image from the 7x7 grid where squares meet."""
     # The finer probe is for small boards, whose pieces nearly touch the corners.
-    return _find_board(image, patch=5, off=5) or _find_board(image, patch=3, off=3)
+    found = _find_board(image, patch=5, off=5) or _find_board(image, patch=3, off=3)
+    if found or min(image.shape[:2]) < 300:
+        return found
+    # On boards with a busy pattern, such as newspaper, the corners only show from afar.
+    small = cv2.resize(image, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    found = _find_board(cv2.medianBlur(small, 5), patch=3, off=5)
+    if found is None or min(found.x, found.y) < -2 or max(
+            found.x - small.shape[1], found.y - small.shape[0]) + found.size > 2:
+        return None  # from afar, only a whole board counts
+    return Rect(*(2 * side for side in found))
 
 
 def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:
@@ -101,30 +115,28 @@ def _checker_corners(image: np.ndarray, patch: int, off: int) -> np.ndarray:
 
     Compares four patch-sized areas whose centres lie `off` px from the point.
     """
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    height, width = gray.shape
+    if min(height, width) <= 2 * off:
+        return np.zeros((0, 3), int)
     kernel = np.ones((patch, patch), np.uint8)
     low, high = cv2.erode(gray, kernel), cv2.dilate(gray, kernel)
 
-    def shift(a: np.ndarray, dx: int, dy: int, fill: float) -> np.ndarray:
-        matrix = np.float32([[1, 0, -dx], [0, 1, -dy]])
-        return cv2.warpAffine(
-            a, matrix, (a.shape[1], a.shape[0]), flags=cv2.INTER_NEAREST, borderValue=fill
-        )
+    def quads(a: np.ndarray) -> List[np.ndarray]:  # seen from every point not at the edge
+        near, far = slice(0, -2 * off), slice(2 * off, None)
+        return [a[near, near], a[far, far], a[near, far], a[far, near]]
 
-    quads = [(-off, -off), (off, off), (off, -off), (-off, off)]
-    lows = [shift(low, dx, dy, 0) for dx, dy in quads]
-    highs = [shift(high, dx, dy, 255) for dx, dy in quads]
-    positive = np.minimum(lows[0], lows[1]) - np.maximum(highs[2], highs[3])
-    negative = np.minimum(lows[2], lows[3]) - np.maximum(highs[0], highs[1])
-
-    found: List[Tuple[int, int, int]] = []
-    for response, sign in ((positive, 1), (negative, -1)):
-        mask = (response > 10).astype(np.uint8)
-        count, _, stats, centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
-        for k in range(1, count):
-            if stats[k, cv2.CC_STAT_AREA] <= 120:
-                found.append((int(round(centres[k][0])), int(round(centres[k][1])), sign))
-    return np.array(found[:4000], int).reshape(-1, 3)
+    lows, highs = quads(low), quads(high)
+    found = []
+    for (a, b), (c, d), sign in (((0, 1), (2, 3), 1), ((2, 3), (0, 1), -1)):
+        # `subtract` stops at 0
+        response = cv2.subtract(cv2.min(lows[a], lows[b]), cv2.max(highs[c], highs[d]))
+        mask = np.zeros_like(gray)
+        mask[off:-off, off:-off] = cv2.threshold(response, 10, 1, cv2.THRESH_BINARY)[1]
+        _, _, stats, centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        points = np.rint(centres[1:][stats[1:, cv2.CC_STAT_AREA] <= 120]).astype(int)
+        found.append(np.column_stack((points, np.full(len(points), sign))))
+    return np.concatenate(found)[:4000]
 
 
 # -------------------------------------------------------------- reading it

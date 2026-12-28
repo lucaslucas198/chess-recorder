@@ -373,8 +373,10 @@ def test_a_weaker_engine_waits_for_its_real_choice(make):
     site = Site()
     controller, clock = make(site)
     controller.engine.final = False
+    controller.set_elo(250, clock.now)
+    assert controller.engine.elo == 400
     controller.set_elo(800, clock.now)
-    assert controller.engine.elo == 1320
+    assert controller.engine.elo == 800
     clock.run(1)
     assert site.arrow is None and site.bar
     controller.engine.final = True

@@ -8,6 +8,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import permissions
+from .glass import Pane
 from .logo import logo_picture
 from .permissions import WHO
 
@@ -19,6 +20,7 @@ class _Step(QFrame):
         title, reason = QLabel(name), QLabel(why)
         title.setObjectName("name")
         reason.setObjectName("detail")
+        reason.setMinimumHeight(20)  # room for the tails of letters
         words = QVBoxLayout()
         words.setSpacing(2)
         words.addWidget(title)
@@ -28,7 +30,7 @@ class _Step(QFrame):
         self.button.setFixedWidth(84)
         self.button.clicked.connect(lambda _checked=False: allow())
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 12, 12, 12)
+        layout.setContentsMargins(16, 13, 13, 14)
         layout.addLayout(words, 1)
         layout.addWidget(self.button)
 
@@ -37,14 +39,12 @@ class _Step(QFrame):
         self.button.setEnabled(not done)
 
 
-class Welcome(QWidget):
+class Welcome(Pane):
     def __init__(self, ready: Callable[[], None], style: str) -> None:
         super().__init__()
         self._ready = ready
         self._asked_screen = self._asked_mouse = False
         self.setWindowTitle("Chess Recorder")
-        self.setObjectName("window")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style)
         self.setFixedWidth(430)
         logo = QLabel()
