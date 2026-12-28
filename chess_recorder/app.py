@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, focus, permissions, store
-from .controller import Controller, Options
+from .controller import LEAST_MOUSE, Controller, Options
 from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
@@ -34,12 +34,14 @@ from .rating import RatingReader, strips
 from .screen import Capture, Escape, Mouse, MouseClicked, MouseTaken, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
+from .updates import Updates
 from .vision import Rect, find_board, same
 from .welcome import Welcome
 from .widgets import Dial, Fold, Row, Segments, Switch
 
 TICK_MS = 40
 QUICK_TICK_MS = 15  # while Auto-play is set to a quick pace
+A_LITTLE = 100  # how much better than the opponent "Match them" plays
 HAND_STILL = 0.8  # seconds without the user moving the mouse before Auto-play takes it
 ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
@@ -185,6 +187,7 @@ class Window(Pane):
         self._face: tuple = ()  # what the icon in the Dock or taskbar shows
         self._last_face = float("-inf")
         self.tray: Optional[QSystemTrayIcon] = None
+        self.updates = Updates()
         self._pointer = QCursor.pos()
         self._hand_moved = float("-inf")  # when the user last moved the mouse
         self._moving: Optional["Future[Optional[bool]]"] = None  # the move being played
@@ -280,12 +283,15 @@ class Window(Pane):
         self.opening.hide()
         self.offered: List[Gambit] = []
         self.offer = button("", self._take_offer, "offer")
+        self.offer.setFixedHeight(28)
         self.offer.hide()
         self.fix = button("", self._fix, "main", opens=True)
         self.fix.hide()
         card = QWidget()
         card.setObjectName("card")
         card.setFixedWidth(270)
+        # Room for one line below the move, or the switch would jump away from under the pointer.
+        card.setMinimumHeight(14 + 52 + 10 + 28 + 14)
         inside = QVBoxLayout(card)
         inside.setContentsMargins(14, 14, 14, 14)
         inside.setSpacing(10)
@@ -316,8 +322,8 @@ class Window(Pane):
         auto_line.addWidget(self.auto_text)
         auto_line.addWidget(self.auto)
         self.level = Segments(("Full", "Match them", "Set Elo"))
-        self.level.setToolTip("How strong the engine plays.\n"
-                              "Match them: reads your opponent's rating next to the board.")
+        self.level.setToolTip("Full: the best Stockfish can do.\n"
+                              "Match them: a little better than your opponent. It reads their rating next to the board.")
         self.level.set_now(self.strength)
         self.level.chosen.connect(self._strength_chosen)
         self.level_text = QLabel()
@@ -376,6 +382,10 @@ class Window(Pane):
         self.turn = button("", self._wrong_turn, "soft")
         below.addLayout(row(self.side, self.turn))
         below.addWidget(self.select)
+        self.update_button = button("", self._update_now, "soft")
+        self.update_button.setToolTip("Or just close the app: the new version is there next time.")
+        self.update_button.hide()
+        below.addWidget(self.update_button)
         self.extras = Fold(extras)
 
         layout = QVBoxLayout(self)
@@ -399,6 +409,16 @@ class Window(Pane):
         self._name_corrections()
         self.extras.open(opening)
         self.more.setText("Less" if opening else "More")
+
+    def _offer_update(self) -> None:
+        text = f"Restart to update to {self.updates.ready}" if self.updates.ready else ""
+        if text != self.update_button.text():
+            self.update_button.setText(text)
+            self.update_button.setVisible(bool(text))
+
+    def _update_now(self) -> None:
+        self.updates.reopen = True
+        self.close()
 
     def _name_corrections(self) -> None:
         c = self.controller
@@ -460,9 +480,10 @@ class Window(Pane):
             elo = self.elo  # never full power by surprise
             text = "Can't see their rating, set it here" if self._unseen else "Looking for their rating…"
         elif self.strength == MATCH:
-            elo = max(WEAKEST, min(STRONGEST, self.opponent))
-            text = f"They are {self.opponent}, so am I" if elo == self.opponent else (
-                f"They are {self.opponent}, I play {elo}")
+            elo = max(WEAKEST, self.opponent + A_LITTLE)
+            text = f"They are {self.opponent}, I play {elo}"
+            if elo > STRONGEST:  # beyond the levels there is only all it has
+                elo, text = None, f"They are {self.opponent}, I play my best"
         self.level_text.setText(text)
         self.elo_row.open(self.strength == FIXED or self.strength == MATCH and self._unseen)
         self.controller.set_elo(elo, time.monotonic())
@@ -691,6 +712,7 @@ class Window(Pane):
         if now - self._last_focus > FOCUS_EVERY:
             self._last_focus = now
             focus.remember()
+            self._offer_update()
         picking = self.gambit_window is not None and self.gambit_window.isVisible()
         if now < self._leave_until and not (picking or QApplication.activePopupWidget()
                                             or QApplication.activeModalWidget()):
@@ -764,7 +786,7 @@ class Window(Pane):
             self.opening.ensurePolished()  # or the first name is measured in another font
             self.opening.setText(self.opening.fontMetrics().elidedText(
                 name, Qt.TextElideMode.ElideRight, 240))
-            self.opening.setVisible(bool(name))
+        self.opening.setVisible(bool(name) and not self.offered)  # one line at a time
 
     def _follow_board(self) -> bool:
         """The page may have been scrolled or closed. False if the board is gone."""
@@ -804,8 +826,8 @@ class Window(Pane):
         def point(cell):
             return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
+        until = time.monotonic() + seconds
         was_in_front = self._give_front(from_anyone=True)
-        self.mouse.set_time(seconds)
 
         def stopped() -> bool:
             return self.paused or self.area is not area or not self.options.auto_move
@@ -816,6 +838,7 @@ class Window(Pane):
                 time.sleep(0.25)  # until the browser is really in front
             if stopped():
                 return False
+            self.mouse.set_time(max(LEAST_MOUSE, until - time.monotonic()))
             try:
                 self.mouse.play(point(start), point(end), promotion and point(promotion), drag,
                                 stopped)
@@ -851,6 +874,7 @@ class Window(Pane):
         self.auto_text.setVisible(on)
         self._escape.watch(on)
         self._set_tick()
+        focus.stay_awake(on)
         if on:
             self.controller.auto_problem = ""
             self._step_back()
@@ -1003,12 +1027,16 @@ def main() -> int:
 
         return run()
     saved, windows = store.load(SETTINGS), []
+    updates = Updates()  # from the very start, so that a fix gets through whatever happens next
+    updates.start()
+    app.aboutToQuit.connect(updates.finish)
 
     def start() -> None:
         store.update(SETTINGS, welcomed=True)
         window = Window()  # loaded first, so that the menu never stutters
         if window.controller.engine:  # also when only the menu was open
             app.aboutToQuit.connect(window.controller.engine.close)
+        window.updates = updates
         windows.extend((window, Menu(window.place, window.begin)))
         windows[-1].begin()
 

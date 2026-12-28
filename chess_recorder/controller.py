@@ -12,7 +12,7 @@ import numpy as np
 
 from . import vision
 from .ai import AiReader
-from .engine import STRONGEST, THINK_TIME, WEAKEST, Engine, describe, verdict
+from .engine import BEST_THINK_TIME, STRONGEST, THINK_TIME, WEAKEST, Engine, describe, verdict
 from .history import History, share_to_score
 from .openings import Plan, opening_name
 from .tracker import START, GameTracker
@@ -379,10 +379,11 @@ class Controller:
             return
         if self._watched != board.fen():
             self._watched = board.fen()
-            self.engine.think_time = THINK_TIME
+            most = BEST_THINK_TIME if ours and self.engine.elo is None else THINK_TIME
             if ours and self.options.auto_move:  # what the mouse leaves of the time
                 left = self._turn_since + self.options.pace - self._mouse_time() - now
-                self.engine.think_time = max(0.04, min(THINK_TIME, left - 0.03))
+                most = max(0.04, min(most, left - 0.03))
+            self.engine.think_time = most
             self.engine.watch(board)
         analysis = self.engine.look(board)
         if analysis:
@@ -413,7 +414,7 @@ class Controller:
             return
         slip = self.history.slip(board) if self.history else None
         if slip and slip.san != board.san(analysis.move):
-            detail = f"Last time {slip.san} went wrong here"
+            detail = f"{slip.san} went wrong before"
         else:
             detail = verdict(share, analysis.label)
         self._say(describe(board, analysis.move), detail)

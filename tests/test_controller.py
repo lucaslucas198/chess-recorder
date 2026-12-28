@@ -408,7 +408,7 @@ def test_learns_from_a_recorded_game(make, tmp_path):
     for san in ("e4", "e5"):
         site.board.push_san(san)
         clock.run(0.6)
-    assert controller.detail == "Last time g4 went wrong here" and site.arrow
+    assert controller.detail == "g4 went wrong before" and site.arrow
 
 
 @pytest.mark.parametrize("bottom, won", [(chess.WHITE, False), (chess.BLACK, True)])
@@ -584,3 +584,11 @@ def test_auto_play_keeps_up_with_an_opponent_who_answers_at_once(make, pace):
     assert controller.options.auto_move and len(site.played) >= 7 / (pace + 0.5)
     moves = controller.tracker.board.move_stack
     assert moves == site.board.move_stack[:len(moves)] and len(moves) >= 2 * len(site.played) - 2
+
+
+def test_full_strength_gets_the_most_time(make):
+    for elo, seconds in ((None, 2.0), (1500, 0.8)):
+        controller, clock = make(Site())
+        controller.engine.elo = elo
+        clock.run(0.5)
+        assert controller.engine.think_time == seconds

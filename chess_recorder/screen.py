@@ -187,6 +187,7 @@ class Mouse:
 
     HOLD = 0.04  # seconds the button stays down, less when in a hurry
     STEP = 0.012
+    LEAST = 0.008  # seconds a button stays down or up, however late it is
     HOME = 0.12  # seconds to go back to where the pointer was
 
     def __init__(self) -> None:
@@ -198,6 +199,7 @@ class Mouse:
         self._stopped: Callable[[], bool] = lambda: False
         # Where we put the pointer last. The system may report a place a little late.
         self._trail: Deque[Point] = deque(maxlen=8)
+        self._due = 0.0  # when the next thing should happen
         if MAC:
             try:  # or the Mac may ignore the real mouse for 0.25 s after each of our moves
                 import Quartz
@@ -211,6 +213,7 @@ class Mouse:
     def _forget(self) -> None:
         self._trail.clear()
         self._drift = 0.0
+        self._free_since = 0.0  # when we last let go of the button
         self._pressing = False  # is it our own finger on the button?
         self._clicked = 0  # how many looks in a row showed the user's
 
@@ -220,11 +223,15 @@ class Mouse:
         spare = seconds - 4 * self._hold
         self._glide_time = spare * 0.36  # to travel to a square, twice
         self._pause = spare * 0.28  # between picking the piece and picking the square
+        # A Mac may sleep far longer than it was asked to. In a hurry, watch the clock instead.
+        self._hurry = seconds < 0.3
 
     def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool,
              stopped: Callable[[], bool] = lambda: False) -> None:
         self._stopped = stopped
         self._forget()
+        # Everything has its moment on the clock. What comes late shortens what follows.
+        self._due = time.monotonic()
         home = self._mouse.position
         self._glide(start, self._glide_time)
         if drag:
@@ -235,10 +242,12 @@ class Mouse:
             self._glide(end, self._glide_time)
             self._click()
         if promotion:
+            self._due = time.monotonic()
             self._rest(max(0.2, self._pause))  # the piece menu needs a moment to open
             self._glide(promotion, self._glide_time)
             self._click()
         try:
+            self._due = time.monotonic()
             self._glide(home, min(self.HOME, self._glide_time))
         except MouseClicked:
             raise
@@ -257,15 +266,21 @@ class Mouse:
             time.sleep(self.HOLD)
             raise
         finally:
-            self._mouse.release(self._button)
-            self._pressing = False
+            self._let_go()
 
     def _click(self) -> None:
         self._rest(self._hold)
         self._arrived()
+        self._pressing = True
         self._mouse.press(self._button)
-        time.sleep(self._hold)
+        try:
+            self._rest(self._hold, feel=False)
+        finally:
+            self._let_go()
+
+    def _let_go(self) -> None:
         self._mouse.release(self._button)
+        self._pressing, self._free_since = False, time.monotonic()
 
     def _put(self, place: Point) -> None:
         place = (round(place[0]), round(place[1]))
@@ -275,20 +290,26 @@ class Mouse:
     def _glide(self, target: Point, seconds: float) -> None:
         self._feel()
         x, y = self._mouse.position
-        steps = max(1, round(seconds / self.STEP))
-        for step in range(1, steps + 1):
-            t = step / steps
-            t = t * t * (3 - 2 * t)  # starts and stops gently
-            self._put((x + (target[0] - x) * t, y + (target[1] - y) * t))
-            time.sleep(self.STEP)
+        begin, self._due = self._due, self._due + seconds
+        t = 0.0
+        while t < 1:
+            self._nap(min(self._due, time.monotonic() + self.STEP))
             self._feel()
-        self._arrived()
+            now = time.monotonic()
+            t = 1.0 if now >= self._due else (now - begin) / seconds
+            smooth = t * t * (3 - 2 * t)  # starts and stops gently
+            self._put((x + (target[0] - x) * smooth, y + (target[1] - y) * smooth))
 
-    def _rest(self, seconds: float) -> None:
-        until = time.monotonic() + seconds
+    def _rest(self, seconds: float, feel: bool = True) -> None:
+        self._due = max(self._due + seconds, time.monotonic() + self.LEAST)
+        while time.monotonic() < self._due:
+            self._nap(min(self._due, time.monotonic() + self.STEP))
+            if feel:
+                self._feel()
+
+    def _nap(self, until: float) -> None:
         while (left := until - time.monotonic()) > 0:
-            time.sleep(min(left, self.STEP))
-            self._feel()
+            time.sleep(0 if self._hurry else min(left, 0.002))
 
     def _off(self) -> float:
         """How far the pointer is from every place we put it lately."""
@@ -299,9 +320,12 @@ class Mouse:
         """Let go when a hand pulls at the mouse, also while we are moving it."""
         if self._stopped():
             raise MouseTaken()
-        self._clicked = self._clicked + 1 if not self._pressing and button_down() else 0
-        if self._clicked == 3:
-            raise MouseClicked()
+        if self._pressing or time.monotonic() - self._free_since < 0.03 or not button_down():
+            self._clicked = 0  # our own click may still be on its way
+        else:
+            self._clicked += 1
+            if self._clicked == 2:
+                raise MouseClicked()
         if self._trail:
             self._drift = max(0.0, self._drift + min(self._off() - 2, 8))
             if self._drift > 15:

@@ -24,8 +24,12 @@ curl -fsSL https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/i
 ```
 
 The app lands in Applications and opens. Everything it needs is inside, Stockfish
-included. Run the same line again to update; it also removes any other copy of the app, and
-keeps your saved games. Needs macOS 14 or newer.
+included. It removes any other copy of the app and keeps your saved games. Needs macOS 14
+or newer.
+
+**Updates come by themselves.** The app looks for a new version on GitHub, downloads it while you
+play and puts it in place when you close the app. To have it at once, press **More > Restart to
+update**.
 
 On the first start the app asks for two permissions, one after the other. Your
 Mac only lets **you** switch them on:
@@ -35,7 +39,7 @@ Mac only lets **you** switch them on:
 | Screen Recording | Seeing the board. The app restarts once after this. |
 | Accessibility | Only for Auto-play. You can skip it. |
 
-After an update your Mac asks for them again.
+They stay on after an update.
 
 ### Download it yourself
 
@@ -47,7 +51,8 @@ After an update your Mac asks for them again.
    scroll down and press **Open Anyway**
    ([Apple's guide](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)).
 
-The Terminal line skips step 3, because macOS only makes that check on files from
+The Terminal line is the better way: it skips step 3, and your Mac keeps the permissions when the
+app updates. It skips step 3 because macOS only makes that check on files from
 a browser. You can read [what it does](install.sh) first; it is short.
 
 ### Windows and Linux
@@ -80,9 +85,15 @@ switch; a click in the middle of a move does it too.
 slider, or type the number and press Return. Stockfish thinks inside that time, so very fast
 settings leave it less.
 
-**Strength** is full, matched to your opponent's rating on the screen, or an Elo
-you set from 400 to 3190, with the slider or by typing it. The number is on the scale of chess
-engines. Chess sites each have their own scale, so the same number there can feel stronger or weaker.
+**Strength** has three settings:
+
+- **Full**: the best Stockfish can do.
+- **Match them**: a little better than your opponent. The app reads their rating on the screen and
+  plays 100 points above it, which wins a bit more than six points out of ten.
+- **Set Elo**: any number from 400 to 3190, with the slider or by typing it.
+
+The numbers are on the scale of chess engines. Chess sites each have their own scale, so the same
+number there can feel stronger or weaker.
 
 **Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
 on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit
@@ -132,8 +143,8 @@ Something else? [Open an issue](https://github.com/lucaslucas198/chess-recorder/
 It works with boards seen straight from above, not tilted 3D boards or photos,
 and not with pieces that look the same for both colors.
 
-**Privacy:** everything happens on your computer. The app itself never goes
-online. On a Mac your games are in `~/Library/Application Support/Chess Recorder`.
+**Privacy:** everything happens on your computer. The app goes online only to ask GitHub for a
+new version, and sends nothing about you or your games. On a Mac your games are in `~/Library/Application Support/Chess Recorder`.
 
 **Uninstall:** move Chess Recorder from Applications to the Trash, and that folder too.
 
@@ -141,7 +152,8 @@ online. On a Mac your games are in `~/Library/Application Support/Chess Recorder
 
 See [CLAUDE.md](CLAUDE.md) for the layout and [training](training/README.md) for
 how the networks were made. GitHub tests every change on a Mac and builds the
-downloads; a new number in `chess_recorder/__init__.py` publishes a new version.
+downloads; a new number in `chess_recorder/__init__.py` publishes a new version, which every
+installed app then fetches.
 
 Free software under the [GNU GPL 3](LICENSE), like Stockfish and python-chess,
 which it contains ([full list](packaging/THIRD-PARTY.md)). Opening names come from
