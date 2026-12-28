@@ -125,16 +125,13 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
       - if: always()
-        run: python try/hand.py . ; bash try/run.sh out-glass/hand python hand; bash try/run.sh out-glass/speed python speed | tee speed.txt; python try/times.py < speed.txt
-        timeout-minutes: 5
-      - if: always()
-        run: python try/glass.py out-glass
+        run: for a in "0 6" "300 10" "1200 10" "300 6 drag"; do python try/drift.py $a; done
         timeout-minutes: 3
       - if: always()
-        run: |
-          pip install -q pytest; mkdir -p out-glass
-          true
-          python -m pytest -q -x 2>&1 | tail -15
+        run: bash try/run.sh out-glass/wave python wave | tee wave.txt; python try/times.py < wave.txt; echo "plays $(grep -c PLAY wave.txt), moves $(grep -c 'SITE move' wave.txt)"
+        timeout-minutes: 4
+      - if: always()
+        run: pip install -q pytest pytest-xdist; QT_QPA_PLATFORM=offscreen python -m pytest -q -n auto 2>&1 | tail -15
         timeout-minutes: 7
       - if: always()
         uses: actions/upload-artifact@v4

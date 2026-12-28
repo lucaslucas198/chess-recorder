@@ -13,7 +13,7 @@ def menu(monkeypatch):
     monkeypatch.setattr(menus, "LEAVE_MS", 120)
     monkeypatch.setattr(menus, "LINGER_MS", 40)
     done = []
-    monkeypatch.setattr(QApplication, "quit", lambda *_: done.append("quit"))
+    monkeypatch.setattr(QApplication, "exit", lambda *_: done.append("quit"))
     m = Menu(lambda: QRect(300, 40, 294, 250), lambda: done.append("entered"))
     m.done = done
     m.begin()

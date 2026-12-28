@@ -4,6 +4,6 @@
 curl -fsSL https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/install.sh | bash
 ```
 
-Or download the file for your Mac below: **Apple-Silicon** for M1 and newer, **Intel** for older Macs. (Apple menu > About This Mac shows which one you have.) Then follow [the README](https://github.com/lucaslucas198/chess-recorder#download-it-yourself).
+Or download the `.dmg` file below and follow [the README](https://github.com/lucaslucas198/chess-recorder#download-it-yourself).
 
-Needs macOS 14 or newer.
+Needs macOS 14 or newer and a Mac with Apple silicon (M1 or newer; Apple menu > About This Mac shows the chip).

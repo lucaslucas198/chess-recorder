@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from .glass import Pane
 from .history import History
 from .openings import Gambit, Plan, search
-from .overlay import GOLD, Cell, paint_arrow
+from .overlay import GOLD, Arrow, Cell, paint_arrow
 from .vision import cell_of
 from .widgets import Segments, Switch
 
@@ -66,7 +66,7 @@ class LittleBoard(QSvgWidget):
         super().paintEvent(event)
         if self._arrow:
             start, end, takes = self._arrow
-            paint_arrow(QPainter(self), self.width(), start, end, colour=GOLD, takes=takes)
+            paint_arrow(QPainter(self), self.width(), Arrow(start, end, GOLD, takes))
 
 
 _thumbnails: Dict[str, QPixmap] = {}
