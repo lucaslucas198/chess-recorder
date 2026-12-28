@@ -1,6 +1,7 @@
 """The watch -> record -> suggest -> play loop, free of any window code."""
 from __future__ import annotations
 
+import random
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,7 @@ Cell = Tuple[int, int]
 class Options:
     auto_move: bool = False
     pace: float = 1.0  # seconds an automatic move takes, thinking included
+    pace_max: float = 0.0  # if above `pace`, each move takes a random time between the two
 
 
 class View(Protocol):
@@ -108,10 +110,17 @@ class Controller:
 
     def _forget_position(self) -> None:
         self.move: Optional[chess.Move] = None  # the move the arrow shows
+        self._draw = random.random()  # where in the range this move's time lies
         self._watched = ""
         self._played_at: Optional[float] = None
         self._attempts = 0
         self._checked = False
+
+    @property
+    def pace(self) -> float:
+        """Seconds the present automatic move takes."""
+        o = self.options
+        return o.pace + self._draw * max(0.0, o.pace_max - o.pace)
 
     @property
     def lost(self) -> bool:
@@ -358,7 +367,7 @@ class Controller:
             return
         ours = board.turn == self.bottom
         if self.engine:  # at a quick pace there is less time to think
-            self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))
+            self.engine.think_time = (min(THINK_TIME, max(0.1, self.pace / 2))
                                       if self.options.auto_move else THINK_TIME)
         step = self.plan.next(board) if ours else None
         if self.engine is None:
@@ -415,7 +424,7 @@ class Controller:
         if self._covered is None or move != self.move:
             self._show_arrow(move, gambit, now)
         elif (self.options.auto_move and final
-              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.holding()):
+              and now - self._arrow_since >= ARROW_PART * self.pace and not self.holding()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:

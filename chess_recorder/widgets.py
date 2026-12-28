@@ -1,12 +1,13 @@
 """Small controls shared by the windows."""
 from __future__ import annotations
 
-from typing import Callable, Sequence
+from typing import Callable, Sequence, Tuple
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QSlider, QWidget,
+    QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSlider, QVBoxLayout,
+    QWidget,
 )
 
 
@@ -144,29 +145,167 @@ class Segments(QWidget):
                              Qt.AlignmentFlag.AlignCenter, name)
 
 
+def _number(low: float, high: float, step: float, unit: str = "") -> QDoubleSpinBox:
+    """A box to type a number into."""
+    box = QDoubleSpinBox()
+    box.setDecimals(0 if step >= 1 else 1)
+    box.setRange(low, high)
+    box.setSuffix(unit)
+    box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    box.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
+    box.setKeyboardTracking(False)  # wait for Return, not for every digit
+    box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    box.setFixedWidth(62)
+    box.setGroupSeparatorShown(False)
+    box.lineEdit().returnPressed.connect(box.clearFocus)
+    return box
+
+
+def _pause(parent: QWidget, then: Callable[[], None]) -> QTimer:
+    """Fires once nothing has changed for a moment."""
+    timer = QTimer(parent)
+    timer.setSingleShot(True)
+    timer.setInterval(250)
+    timer.timeout.connect(then)
+    return timer
+
+
+class Span(QWidget):
+    """A slider with two knobs, for a range. The first knob sits left of its value and
+    the second right of its own, so they never cover each other."""
+
+    changed = Signal(int, int)
+    KNOB = 16
+
+    def __init__(self, low: int, high: int) -> None:
+        super().__init__()
+        self._ends, self.values = (low, high), [low, high]
+        self._held = 0  # the knob that is dragged, or moved by the arrow keys
+        self.setFixedHeight(22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def set_values(self, first: int, second: int) -> None:
+        low, high = self._ends
+        values = [max(low, min(high, first)), max(low, min(high, second))]
+        if values != self.values:
+            self.values = values
+            self.update()
+            self.changed.emit(*values)
+
+    def x_of(self, value: int) -> float:
+        low, high = self._ends
+        return self.KNOB + (value - low) / (high - low) * (self.width() - 2 * self.KNOB)
+
+    def _move(self, value: int) -> None:
+        values = list(self.values)
+        # A knob stops at the other one.
+        values[self._held] = max(values[0], value) if self._held else min(values[1], value)
+        self.set_values(*values)
+
+    def _drag(self, x: float) -> None:
+        low, high = self._ends
+        x += -self.KNOB / 2 if self._held else self.KNOB / 2  # from the knob to its value
+        self._move(low + round((x - self.KNOB) / (self.width() - 2 * self.KNOB) * (high - low)))
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        middle = (self.x_of(self.values[0]) + self.x_of(self.values[1])) / 2
+        self._held = int(event.position().x() > middle)
+        self._drag(event.position().x())
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._drag(event.position().x())
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self._held = int(event.key() == Qt.Key.Key_Up)
+        elif step is None:
+            super().keyPressEvent(event)
+        else:
+            self._move(self.values[self._held] + step)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        middle, half = self.height() / 2, self.KNOB / 2
+        first, second = (self.x_of(value) for value in self.values)
+        painter.setBrush(QColor(255, 255, 255, 46))
+        painter.drawRoundedRect(QRectF(0, middle - 3, self.width(), 6), 3, 3)
+        painter.setBrush(QColor("#3b88ff"))
+        painter.drawRect(QRectF(first, middle - 3, second - first, 6))
+        painter.setBrush(QColor("white"))
+        for left in (first - self.KNOB, second):
+            painter.drawRoundedRect(QRectF(left + 1, middle - 8, self.KNOB - 2, 16), half - 1, half - 1)
+
+
+class RangeDial(QWidget):
+    """"From this to that": two numbers that can be typed, and a slider under them."""
+
+    moved = Signal(float, float)  # at every step
+    settled = Signal()  # once the user is done
+
+    def __init__(self, name: str, low: float, high: float, step: float,
+                 first: float, second: float, unit: str = "") -> None:
+        super().__init__()
+        self._step = step
+        self.numbers = (_number(low, high, step, unit), _number(low, high, step, unit))
+        self.slider = Span(round(low / step), round(high / step))
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(QLabel(name), 1)
+        line.addWidget(self.numbers[0])
+        line.addWidget(QLabel("to"))
+        line.addWidget(self.numbers[1])
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addLayout(line)
+        layout.addWidget(self.slider)
+        self.numbers[0].setValue(first)
+        self.numbers[1].setValue(max(first, second))
+        self.slider.set_values(*(round(value / step) for value in self.values()))
+        self._wait = _pause(self, self.settled.emit)
+        self.slider.changed.connect(self._slid)
+        for which, box in enumerate(self.numbers):
+            box.valueChanged.connect(lambda _value, which=which: self._typed(which))
+
+    def values(self) -> Tuple[float, float]:
+        return self.numbers[0].value(), self.numbers[1].value()
+
+    def _slid(self, *notches: int) -> None:
+        for box, notch in zip(self.numbers, notches):
+            if notch != round(box.value() / self._step):  # else it only follows a typed number
+                box.setValue(notch * self._step)
+
+    def _typed(self, which: int) -> None:
+        first, second = self.values()
+        if first > second:  # the number just typed counts, the other one follows
+            self.numbers[1 - which].setValue(self.numbers[which].value())
+            return
+        self.slider.set_values(round(first / self._step), round(second / self._step))
+        self.moved.emit(first, second)
+        self._wait.start()
+
+
 class Dial(QWidget):
     """A slider with its number beside it. Drag the one or type the other."""
 
     moved = Signal(float)  # at every step
     settled = Signal(float)  # once the user is done
 
-    def __init__(self, low: float, high: float, step: float, value: float, unit: str = "",
-                 backwards: bool = False) -> None:
+    def __init__(self, low: float, high: float, step: float, value: float) -> None:
         super().__init__()
-        self._step, self._ends = step, round((low + high) / step) if backwards else None
+        self._step = step
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(round(low / step), round(high / step))
         self.slider.setPageStep(max(1, round((high - low) / step / 20)))
-        self.number = QDoubleSpinBox()
-        self.number.setDecimals(0 if step >= 1 else 1)
-        self.number.setRange(low, high)
-        self.number.setSuffix(unit)
-        self.number.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.number.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
-        self.number.setKeyboardTracking(False)  # wait for Return, not for every digit
-        self.number.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.number.setFixedWidth(62)
-        self.number.setGroupSeparatorShown(False)
+        self.number = _number(low, high, step)
+        self.numbers = (self.number,)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 0, 0, 0)
         layout.setSpacing(12)
@@ -174,24 +313,19 @@ class Dial(QWidget):
         layout.addWidget(self.number)
         self.number.setValue(value)
         self.slider.setValue(self._notch(value))
-        self._wait = QTimer(self)
-        self._wait.setSingleShot(True)
-        self._wait.setInterval(250)
-        self._wait.timeout.connect(lambda: self.settled.emit(self.value()))
+        self._wait = _pause(self, lambda: self.settled.emit(self.value()))
         self.slider.valueChanged.connect(self._slid)
         self.number.valueChanged.connect(self._typed)
-        self.number.lineEdit().returnPressed.connect(self.number.clearFocus)
 
     def value(self) -> float:
         return self.number.value()
 
     def _notch(self, value: float) -> int:
-        notch = round(value / self._step)
-        return notch if self._ends is None else self._ends - notch
+        return round(value / self._step)
 
     def _slid(self, notch: int) -> None:
         if notch != self._notch(self.value()):  # else it only follows a typed number
-            self.number.setValue((notch if self._ends is None else self._ends - notch) * self._step)
+            self.number.setValue(notch * self._step)
 
     def _typed(self, value: float) -> None:
         self.slider.setValue(self._notch(value))

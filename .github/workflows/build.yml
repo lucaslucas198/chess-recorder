@@ -118,13 +118,7 @@ jobs:
         with: {python-version: "3.13", cache: pip}
       - run: pip install -q -r requirements.txt
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
-      - if: always()
-        run: |
-          pip install -q pytest; mkdir -p out-glass
-          for r in . old13 . old13; do ln -sfn "$PWD/engine" old13/engine; echo "== $r"; python -X faulthandler try/speed.py $r 2>&1 | grep -v "^$" | tail -40; echo "exit ${PIPESTATUS[0]}"; done
-          log show --last 3m --predicate 'process CONTAINS "ython"' --style compact 2>/dev/null | grep -i "exception\|terminat\|assert" | head -20; ls ~/Library/Logs/DiagnosticReports | tail -5
-          for f in ~/Library/Logs/DiagnosticReports/*ython*; do head -c 9000 "$f"; break; done
-        timeout-minutes: 4
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - run: python try/range.py out-glass
+        timeout-minutes: 3
+      - uses: actions/upload-artifact@v4
         with: {name: "glass-${{ matrix.runner }}", path: out-glass}
