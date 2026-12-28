@@ -72,8 +72,9 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 3. Play the move. The arrow stays until you have.
 
 **Auto-play** makes the moves with your mouse. Move the mouse to take over. Set its
-**Speed** from 3 seconds a move down to 0.3: drag the slider, or type the number and
-press Return. Very fast settings leave Stockfish less time to think.
+**Move time** as a range between 0.3 and 3 seconds: each move takes a random time between
+the two. Drag the two knobs, or type the numbers and press Return. Put both on the same
+number for a steady speed. Very fast moves leave Stockfish less time to think.
 
 **Strength** is full, matched to your opponent's rating on the screen, or an Elo
 you set from 400 to 3190, with the slider or by typing it. The number is on the scale of chess

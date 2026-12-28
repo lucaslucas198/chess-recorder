@@ -64,7 +64,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The speed row only shows while auto-play is on.
-- `Options.pace` is a whole automatic move in seconds: arrow first, then the mouse.
+- An automatic move takes `Controller.pace` seconds, drawn for each position between
+  `Options.pace` and `pace_max`: arrow first, then the mouse.
   At a quick pace the engine gets half of it to think.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.

@@ -443,6 +443,20 @@ def test_a_quick_pace_plays_sooner(make):
     assert waits[0] < 0.6 and waits[1] > 1.2
 
 
+def test_each_move_takes_its_own_time_from_the_range(make, monkeypatch):
+    waits = []
+    for draw in (0.0, 1.0):
+        monkeypatch.setattr("random.random", lambda draw=draw: draw)
+        site = Site()
+        controller, clock = make(site, auto_move=True, pace=0.3, pace_max=3.0)
+        assert controller.pace == pytest.approx(0.3 + draw * 2.7)
+        begin = clock.now
+        while not site.played:
+            clock.run(0.05)
+        waits.append(clock.now - begin)
+    assert waits[0] < 0.6 and waits[1] > 1.2
+
+
 MATE_IN_ONE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"  # Ra8#
 
 

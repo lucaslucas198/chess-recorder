@@ -221,21 +221,44 @@ def test_rows_slide_open_and_shut(window, run):
     assert window.height() == short and window.elo_row.isHidden()
 
 
-def test_speed_can_be_dragged_and_typed(window):
+def test_move_time_range_can_be_dragged_and_typed(window):
     assert window.pace_row.isHidden()
     window.auto.setChecked(True)
-    assert not window.pace_row.isHidden() and window.pace_dial.number.text() == "1.0 s"
-    slider = window.pace_dial.slider
-    slider.setValue(slider.maximum())
-    assert window.options.pace == app.FASTEST  # right is fast
-    slider.setValue(slider.minimum())
-    assert window.options.pace == app.SLOWEST
-    box = window.pace_dial.number
-    box.lineEdit().setText("2.4 s")
-    box.interpretText()
-    assert window.options.pace == 2.4
+    dial, options = window.pace_dial, window.options
+    first, second = dial.numbers
+    assert not window.pace_row.isHidden() and dial.values() == (1.0, 1.0)
+
+    def type_in(box, text):
+        box.lineEdit().setText(text)
+        box.interpretText()
+
+    type_in(second, "2.4 s")
+    assert (options.pace, options.pace_max) == (1.0, 2.4)
+    type_in(first, "2.8 s")  # past the other one, which follows
+    assert (options.pace, options.pace_max) == (2.8, 2.8)
+    type_in(second, "0.5 s")
+    assert (options.pace, options.pace_max) == (0.5, 0.5)
+
+    slider = dial.slider
+    slider.resize(260, slider.height())
+
+    def drag(start, to):
+        middle = slider.height() // 2
+        QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=QPoint(start, middle))
+        QTest.mouseMove(slider, QPoint(to, middle))
+        QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=QPoint(to, middle))
+
+    knob = int(slider.x_of(slider.values[1]))
+    drag(knob + 8, 259)  # the right knob, even with both on one value
+    assert (options.pace, options.pace_max) == (0.5, app.SLOWEST)
+    drag(knob - 8, 0)
+    assert (options.pace, options.pace_max) == (app.FASTEST, app.SLOWEST)
+    drag(8, 259)  # the left knob stops at the right one
+    assert options.pace == options.pace_max == app.SLOWEST
+    type_in(first, "0.8 s")
     window._save_settings()
-    assert app.Window().options.pace == 2.4
+    again = app.Window().options
+    assert (again.pace, again.pace_max) == (0.8, app.SLOWEST)
 
 
 def test_strength(window, run, monkeypatch):
