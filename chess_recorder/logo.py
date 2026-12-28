@@ -46,7 +46,7 @@ def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT, squ
     painter.translate(area.topLeft())
     painter.scale(area.width(), area.width())
     tile = QRectF(margin, margin, 1 - 2 * margin, 1 - 2 * margin)
-    pixels = area.width() * painter.deviceTransform().m11()  # what it really gets on the screen
+    pixels = painter.deviceTransform().m11()  # what it really gets on the screen
     unit, small, tiny = tile.width(), pixels < 56, pixels < 28
     painter.translate(tile.topLeft())
     painter.scale(unit, unit)
@@ -54,8 +54,9 @@ def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT, squ
     shape.addRoundedRect(QRectF(0, 0, 1, 1), 0.225, 0.225)
     painter.setClipPath(shape)
     back = QLinearGradient(0, 0, 0, 1)
-    back.setColorAt(0, QColor("#2b3240"))
-    back.setColorAt(1, QColor("#12151b"))
+    bright = piece.color == chess.BLACK  # a black piece would vanish on the dark tile
+    back.setColorAt(0, colour.lighter(150) if bright else QColor("#2b3240"))
+    back.setColorAt(1, colour if bright else QColor("#12151b"))
     painter.fillRect(QRectF(0, 0, 1, 1), back)
     if not small:  # a hint of a board
         for row in range(4):
@@ -65,20 +66,26 @@ def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT, squ
                                      QColor(170, 200, 255, 15))
     glow = QRadialGradient(QPointF(0.5, 0.52), 0.52)
     for at, strength in ((0, 0.75), (0.5, 0.32), (1, 0)):
-        light = QColor(colour)
+        light = colour.lighter(170) if bright else QColor(colour)
         light.setAlphaF(strength)
         glow.setColorAt(at, light)
     painter.fillRect(QRectF(0, 0, 1, 1), glow)
 
-    lift = 0.075 if square else 0.0
+    if tiny:  # nobody could read it
+        square = ""
+    lift = 0.09 if square else 0.0
     inset = 0.13 if small else 0.145
     line = 0.085 if small else 0.052
-    if not tiny:
-        painter.setPen(QPen(colour.lighter(125), line, Qt.PenStyle.SolidLine,
-                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    if not (tiny or small and square):
+        painter.setPen(QPen(QColor("white") if bright else colour.lighter(125), line,
+                            Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(corner_marks(QRectF(inset, inset, 1 - 2 * inset, 1 - 2 * inset), 0.10, 0.07))
-    size = (1.0 if tiny else 0.76 if small else 0.70) - (0.10 if square else 0)
+    if square:
+        size = 0.86 if small else 0.64
+    else:
+        size = 1.0 if tiny else 0.76 if small else 0.70
     painter.save()
     painter.translate(0.5, 0.5 - lift)
     painter.rotate(turn)
