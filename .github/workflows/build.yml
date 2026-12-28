@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.ref != 'refs/heads/try-live'
+    if: github.ref != 'refs/heads/try-speed'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -28,7 +28,7 @@ jobs:
         env: {QT_QPA_PLATFORM: offscreen}
 
   build:
-    if: github.ref != 'refs/heads/try-live'
+    if: github.ref != 'refs/heads/try-speed'
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +106,7 @@ jobs:
           git checkout -q --orphan try-pictures; git rm -rq --cached . ; git add -f out; git commit -qm pictures; git push -qf origin try-pictures
 
   glass:
-    if: github.ref == 'refs/heads/try-live'
+    if: github.ref == 'refs/heads/try-speed'
     strategy:
       fail-fast: false
       matrix: {runner: [macos-26, macos-15]}
