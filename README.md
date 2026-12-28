@@ -85,9 +85,15 @@ switch; a click in the middle of a move does it too.
 slider, or type the number and press Return. Stockfish thinks inside that time, so very fast
 settings leave it less.
 
-**Strength** is full, matched to your opponent's rating on the screen, or an Elo
-you set from 400 to 3190, with the slider or by typing it. The number is on the scale of chess
-engines. Chess sites each have their own scale, so the same number there can feel stronger or weaker.
+**Strength** has three settings:
+
+- **Full**: the best Stockfish can do.
+- **Match them**: a little better than your opponent. The app reads their rating on the screen and
+  plays 100 points above it, which wins a bit more than six points out of ten.
+- **Set Elo**: any number from 400 to 3190, with the slider or by typing it.
+
+The numbers are on the scale of chess engines. Chess sites each have their own scale, so the same
+number there can feel stronger or weaker.
 
 **Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
 on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit

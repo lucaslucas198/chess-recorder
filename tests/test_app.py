@@ -271,9 +271,9 @@ def test_strength(window, run, monkeypatch):
     look(), look()
     assert engine.elo == 1800  # two different readings
     look()
-    assert engine.elo == 1932 and window.level_text.text() == "They are 1932, so am I"
+    assert engine.elo == 2032 and window.level_text.text() == "They are 1932, I play 2032"
     look(), look()
-    assert engine.elo == 900 and not window.elo_row.is_open
+    assert engine.elo == 1000 and not window.elo_row.is_open
     look(), look()
     assert engine.elo == 400 and window.level_text.text() == "They are 250, I play 400"
     look(), look()
@@ -533,3 +533,14 @@ def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch):
     monkeypatch.setattr(window, "close", lambda: None)
     window.update_button.click()
     assert window.updates.reopen
+
+
+def test_against_the_very_best_it_plays_its_best(window):
+    chosen = []
+    window.controller.set_elo = lambda elo, _now: chosen.append(elo)
+    window.strength = app.MATCH
+    for rating, elo in ((3090, 3190), (3091, None), (3600, None)):
+        window.opponent = rating
+        window._apply_strength()
+        assert chosen[-1] == elo
+    assert window.level_text.text() == "They are 3600, I play my best"

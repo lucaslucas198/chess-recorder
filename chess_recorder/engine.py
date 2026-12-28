@@ -23,6 +23,7 @@ COMMON_PATHS = (
 )
 FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
+BEST_THINK_TIME = 2.0  # at full strength, on our turn; the arrow is there long before
 WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
 WEAKEST, OWN_WEAKEST, STRONGEST = 400, 1320, 3190  # Stockfish's own levels start at 1320
 # (how strong it plays, what to ask for). How far Stockfish looks ahead decides nearly all of its

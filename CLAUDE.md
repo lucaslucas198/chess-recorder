@@ -70,6 +70,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   included. The mouse gets `MOUSE_PART` of it, the engine what is left, and the click starts so
   that it ends on time. Whatever is added in between must fit in, not come on top. Below `QUICK`
   the app looks more often and hides the arrow at once instead of fading it.
+- Three strengths: Full is everything Stockfish has (`BEST_THINK_TIME`), Match them is `A_LITTLE`
+  above the opponent's rating, Set Elo is the number itself.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every

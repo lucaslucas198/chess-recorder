@@ -41,6 +41,7 @@ from .widgets import Dial, Fold, Row, Segments, Switch
 
 TICK_MS = 40
 QUICK_TICK_MS = 15  # while Auto-play is set to a quick pace
+A_LITTLE = 100  # how much better than the opponent "Match them" plays
 HAND_STILL = 0.8  # seconds without the user moving the mouse before Auto-play takes it
 ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
@@ -318,8 +319,8 @@ class Window(Pane):
         auto_line.addWidget(self.auto_text)
         auto_line.addWidget(self.auto)
         self.level = Segments(("Full", "Match them", "Set Elo"))
-        self.level.setToolTip("How strong the engine plays.\n"
-                              "Match them: reads your opponent's rating next to the board.")
+        self.level.setToolTip("Full: the best Stockfish can do.\n"
+                              "Match them: a little better than your opponent. It reads their rating next to the board.")
         self.level.set_now(self.strength)
         self.level.chosen.connect(self._strength_chosen)
         self.level_text = QLabel()
@@ -476,9 +477,10 @@ class Window(Pane):
             elo = self.elo  # never full power by surprise
             text = "Can't see their rating, set it here" if self._unseen else "Looking for their rating…"
         elif self.strength == MATCH:
-            elo = max(WEAKEST, min(STRONGEST, self.opponent))
-            text = f"They are {self.opponent}, so am I" if elo == self.opponent else (
-                f"They are {self.opponent}, I play {elo}")
+            elo = max(WEAKEST, self.opponent + A_LITTLE)
+            text = f"They are {self.opponent}, I play {elo}"
+            if elo > STRONGEST:  # beyond the levels there is only all it has
+                elo, text = None, f"They are {self.opponent}, I play my best"
         self.level_text.setText(text)
         self.elo_row.open(self.strength == FIXED or self.strength == MATCH and self._unseen)
         self.controller.set_elo(elo, time.monotonic())
