@@ -4,24 +4,10 @@ from __future__ import annotations
 from typing import Callable, Sequence
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QSlider, QWidget,
 )
-
-
-def pane(painter: QPainter, box: QRectF, bend: float, colour: QColor) -> None:
-    """A piece of glass: its upper edge catches the light."""
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(colour)
-    painter.drawRoundedRect(box, bend, bend)
-    edge = QLinearGradient(box.topLeft(), box.bottomLeft())
-    for where, light in ((0, 95), (0.45, 18), (1, 38)):
-        edge.setColorAt(where, QColor(255, 255, 255, light))
-    painter.setPen(QPen(edge, 1))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), bend - 0.5, bend - 0.5)
-    painter.setPen(Qt.PenStyle.NoPen)
 
 
 class Switch(QAbstractButton):
@@ -40,7 +26,7 @@ class Switch(QAbstractButton):
         self.toggled.connect(self._slide)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(46, 24)
+        return QSize(42, 24)
 
     def set_now(self, on: bool) -> None:
         """Set it without the animation and without telling anyone."""
@@ -62,11 +48,12 @@ class Switch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         at = float(self._motion.currentValue())
-        off, on = QColor(255, 255, 255, 58), QColor(52, 130, 255, 255)
-        pane(painter, QRectF(self.rect()), 12, QColor(*(
-            round(a + (b - a) * at) for a, b in zip(off.getRgb(), on.getRgb()))))
+        off, on = QColor(255, 255, 255, 46), QColor("#2578ff")
+        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
+                                  zip(off.getRgb(), on.getRgb()))))
+        painter.drawRoundedRect(self.rect(), 12, 12)
         painter.setBrush(QColor("white"))
-        painter.drawRoundedRect(QRectF(3 + 14 * at, 3, 26, 18), 9, 9)
+        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
 
 
 class Row(QWidget):
@@ -91,7 +78,7 @@ class Segments(QWidget):
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__()
         self._names, self.index = list(names), 0
-        self.setFixedHeight(34)
+        self.setFixedHeight(30)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._motion = QVariantAnimation(self)
@@ -133,13 +120,15 @@ class Segments(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        pane(painter, QRectF(self.rect()), 17, QColor(255, 255, 255, 20))
+        painter.setBrush(QColor(255, 255, 255, 14))
+        painter.drawRoundedRect(QRectF(self.rect()), 9, 9)
         each = self.width() / len(self._names)
         where = self._motion.currentValue()
-        pane(painter, QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 14,
-             QColor(255, 255, 255, 62))
+        painter.setBrush(QColor(255, 255, 255, 46))
+        painter.drawRoundedRect(
+            QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 7, 7)
         for i, name in enumerate(self._names):
-            painter.setPen(QColor("#ffffff" if i == self.index else "#b9bfc8"))
+            painter.setPen(QColor("#ffffff" if i == self.index else "#aab2bb"))
             painter.drawText(QRectF(i * each, 0, each, self.height()),
                              Qt.AlignmentFlag.AlignCenter, name)
 
@@ -155,6 +144,7 @@ class Dial(QWidget):
         super().__init__()
         self._step, self._ends = step, round((low + high) / step) if backwards else None
         self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setMinimumHeight(20)  # or the knob loses its upper edge
         self.slider.setRange(round(low / step), round(high / step))
         self.slider.setPageStep(max(1, round((high - low) / step / 20)))
         self.number = QDoubleSpinBox()

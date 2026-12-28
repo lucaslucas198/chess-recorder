@@ -13,7 +13,7 @@ from .permissions import MAC
 
 FOLLOW = 2 | 16  # the glass grows with its window, in both directions
 BELOW = -1
-TINT = (18 / 255, 21 / 255, 28 / 255, 0.35)  # less, and grey text gets hard to read over a white page
+TINT = (18 / 255, 21 / 255, 28 / 255, 0.85)  # less, and grey text gets hard to read over a white page
 DARK = "NSAppearanceNameDarkAqua"  # our text is white, whatever the Mac's own look
 
 

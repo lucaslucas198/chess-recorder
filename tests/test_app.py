@@ -321,9 +321,8 @@ def test_an_open_window_of_ours_is_not_sent_back(window, run, monkeypatch):
 def test_the_whole_row_switches_auto_play(window, run):
     run(0.5)
     window.show()
-    assert window.auto_hint.text() == app.AUTO_OFF
-    QTest.mouseClick(window.auto_hint.parentWidget(), Qt.MouseButton.LeftButton, pos=QPoint(20, 10))
-    assert window.auto.isChecked() and window.auto_hint.text() == app.AUTO_ON
+    QTest.mouseClick(window.auto.parentWidget(), Qt.MouseButton.LeftButton, pos=QPoint(20, 10))
+    assert window.auto.isChecked()
     QTest.mouseClick(window.auto, Qt.MouseButton.LeftButton)
     assert not window.auto.isChecked()
 

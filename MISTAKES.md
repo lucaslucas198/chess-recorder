@@ -2,6 +2,9 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **Glass made the window busier.** Outlines and shading on every button, and extra lines of text,
+  took away the clean look the user liked. Rule: a new look may not add outlines, shading or words;
+  put a picture of the released window beside the new one, and show the user before a release.
 - **The first glass was almost black.** It looked right in a mock-up here, but Apple's glass darkens
   on its own. Rule: judge looks that the system draws on pictures from a real Mac.
 - **The gambit window skipped the glass.** It had its own `showEvent` and never called the one it
