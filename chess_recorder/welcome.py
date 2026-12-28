@@ -107,7 +107,7 @@ class Welcome(QWidget):
         if screen:
             self.hint.setText("All set." if mouse else
                               f"For Auto-play, switch on {WHO} in the list your Mac opens.")
-            self.go.setText("Start")
+            self.go.setText("Continue")
             if self._asked_screen:  # allowed while we were open: carry on with the next one
                 self._ask_next()
         elif permissions.INSTALLED:

@@ -11,7 +11,7 @@ from typing import List, Optional, Tuple
 import chess
 import chess.svg
 import numpy as np
-from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation
 from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QScreen
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
 from .history import History
+from .menu import Menu
 from .openings import Gambit, Plan
 from .overlay import AreaPicker, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
@@ -36,6 +37,7 @@ from .welcome import Welcome
 from .widgets import Dial, Fold, Segments, Switch
 
 TICK_MS = 40
+ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
 LEAVE_FOR = 1.0  # seconds to keep trying to give the front back after a click here
@@ -181,8 +183,8 @@ class Window(QWidget):
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
 
-    def begin(self) -> None:
-        """Show the window in a corner and start looking for a board."""
+    def place(self) -> QRect:
+        """Go to a corner, or to where the window was last time."""
         corner = self.screen().availableGeometry()
         self.adjustSize()
         self.move(corner.right() - self.width() - 16, corner.top() + 16)
@@ -191,8 +193,20 @@ class Window(QWidget):
             spot = QRect(QPoint(*place), self.size())  # where it was, if that is still on a screen
             if any(s.availableGeometry().contains(spot) for s in QGuiApplication.screens()):
                 self.move(spot.topLeft())
+        return QRect(self.pos(), self.size())
+
+    def begin(self) -> None:
+        """Fade in and then start looking for a board."""
+        self.place()
+        self._arrival = QVariantAnimation(self)
+        self._arrival.setDuration(ARRIVE_MS)
+        self._arrival.setStartValue(0.0)
+        self._arrival.setEndValue(1.0)
+        self._arrival.valueChanged.connect(lambda seen: self.setWindowOpacity(float(seen)))
+        self._arrival.finished.connect(lambda: self.timer.start(TICK_MS))
+        self.setWindowOpacity(0.0)
         self.show()
-        self.timer.start(TICK_MS)
+        self._arrival.start()
 
     # -------------------------------------------------------------- layout
 
@@ -778,7 +792,10 @@ def main() -> int:
 
     def start() -> None:
         store.update(SETTINGS, welcomed=True)
-        windows.append(Window())
+        window = Window()  # loaded first, so that the menu never stutters
+        if window.controller.engine:  # also when only the menu was open
+            app.aboutToQuit.connect(window.controller.engine.close)
+        windows.extend((window, Menu(window.place, window.begin)))
         windows[-1].begin()
 
     if saved.get("version") != __version__:

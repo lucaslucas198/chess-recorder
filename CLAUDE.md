@@ -19,6 +19,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/focus.py`: keeps the browser in front on a Mac
 - `chess_recorder/history.py`: learns from the recorded games (`games/*.pgn` with scores)
 - `chess_recorder/store.py`: where files are kept, settings; `selftest.py`: `--self-test`
+- `chess_recorder/menu.py`: the animated menu with Start, which shrinks into the main window
 - `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
 - `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
 - `training/`: how the `.onnx` files and `openings.json` were made (not used by the app)
@@ -41,6 +42,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   under the board to the front: a Mac loses the first click on a window behind another.
 - Sites cover the board when a game ends. `vision.overlaid` spots a window over the board (its
   squares have one colour), and `_ended_unseen` works out the last move from what is still visible.
+- The arrow never covers the piece that moves, and stops short of the one it takes. Whatever
+  `paint_arrow` paints at any moment must lie inside `arrow_mask`.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The speed row only shows while auto-play is on.

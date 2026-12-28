@@ -8,74 +8,68 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
-    QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
+    QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen,
 )
 from PySide6.QtWidgets import QWidget
 
 from .vision import CELL
 
 Cell = Tuple[int, int]
-BLUE = QColor(37, 120, 255)  # Stockfish's move
-GOLD = QColor(247, 118, 7)  # a gambit's move
-DRAW_MS = 420  # the piece lights up, then the arrow grows out of it
-FADE_MS = 130
-HEAD_WIDTH = 0.42  # in squares, as are the other sizes
-HEAD_LENGTH = 0.34
-SHAFT_WIDTH = 0.13
-TAIL_GAP = 0.57  # from the middle of the square: nothing is drawn on the piece
-EDGE = 0.04  # the line around the piece's square
-
-
-def _route(unit: float, start: Cell, end: Cell) -> QPainterPath:
-    """Centre line of the arrow. Knights turn a corner, like their move."""
-    a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
-    b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
-    dx, dy = end[0] - start[0], end[1] - start[1]
-    path = QPainterPath()
-    if {abs(dx), abs(dy)} == {1, 2}:
-        corner = QPointF(a.x(), b.y()) if abs(dy) == 2 else QPointF(b.x(), a.y())
-        path.moveTo(_towards(a, corner, TAIL_GAP * unit))
-        path.lineTo(_towards(corner, a, 0.22 * unit))
-        path.quadTo(corner, _towards(corner, b, 0.22 * unit))
-        path.lineTo(b)
-    else:
-        slant = math.sqrt(2) if dx and dy else 1  # a corner is further away than a side
-        path.moveTo(_towards(a, b, TAIL_GAP * slant * unit))
-        path.lineTo(b)
-    return path
+BLUE = QColor(30, 124, 255)  # Stockfish's move
+GOLD = QColor(255, 122, 0)  # a gambit's move
+DRAW_MS = 460  # a frame closes around the piece, the arrow grows, the target lights up
+FADE_MS = 140
+# Sizes are in squares. Nothing is drawn on the piece that moves or the one it takes.
+FRAME = 0.055  # the line around the piece's square
+ROUND = 0.15  # its corners
+GLOW = 0.05  # how far it shines inwards
+CORNER = 0.13  # the marks in the corners of the target, without the bend
+SHAFT = 0.105
+HEAD_WIDTH = 0.33
+HEAD_LENGTH = 0.27
+TAIL_GAP = 0.56  # from the middle of the piece's square to the arrow
+TIP_GAP = 0.32  # and from the arrow to the middle of the target
 
 
 def _towards(a: QPointF, b: QPointF, distance: float) -> QPointF:
     return a + (b - a) * (distance / math.hypot(b.x() - a.x(), b.y() - a.y()))
 
 
-def _stroke(path: QPainterPath, width: float, round_ends: bool = True) -> QPainterPath:
+def _line(unit: float, start: Cell, end: Cell) -> Tuple[QPointF, QPointF]:
+    """Where the arrow begins and where its tip ends up."""
+    a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
+    b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
+    dx, dy = abs(end[0] - start[0]), abs(end[1] - start[1])
+    slant = math.hypot(dx, dy) / max(dx, dy)  # the edge is further away at an angle
+    whole = math.hypot(dx, dy)
+    reach = max(whole - TIP_GAP * slant, 0.48 * slant + HEAD_LENGTH)  # the next square is close
+    return _towards(a, b, TAIL_GAP * slant * unit), _towards(a, b, reach * unit)
+
+
+def _stroke(path: QPainterPath, width: float) -> QPainterPath:
     stroker = QPainterPathStroker()
     stroker.setWidth(width)
     stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    stroker.setCapStyle(Qt.PenCapStyle.RoundCap if round_ends else Qt.PenCapStyle.FlatCap)
+    stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
     return stroker.createStroke(path)
 
 
-def _arrow_shape(unit: float, start: Cell, end: Cell, progress: float) -> QPainterPath:
-    route = _route(unit, start, end)
-    total = route.length()
-    tip_at = max(HEAD_LENGTH * unit * 1.05, total * progress)
-    neck_at = tip_at - HEAD_LENGTH * unit
-    shaft = QPainterPath(route.pointAtPercent(0))
-    for step in range(1, 33):
-        shaft.lineTo(route.pointAtPercent(route.percentAtLength((neck_at + 0.08 * unit) * step / 32)))
-    tip = route.pointAtPercent(route.percentAtLength(tip_at))
-    neck = route.pointAtPercent(route.percentAtLength(neck_at))
-    along = _towards(QPointF(0, 0), tip - neck, 1)
+def _arrow_shape(unit: float, tail: QPointF, tip: QPointF) -> QPainterPath:
+    along = _towards(QPointF(0, 0), tip - tail, 1)
     across = QPointF(-along.y(), along.x()) * (HEAD_WIDTH / 2 * unit)
+    neck = tip - along * (HEAD_LENGTH * unit)
     head = QPainterPath(tip)
     head.lineTo(neck + across)
-    head.lineTo(neck + along * (0.07 * unit))
+    head.lineTo(neck + along * (0.05 * unit))
     head.lineTo(neck - across)
     head.closeSubpath()
     head = head.united(_stroke(head, 0.05 * unit))  # softens the corners
-    return _stroke(shaft, SHAFT_WIDTH * unit).united(head).simplified()
+    shaft = neck + along * (0.08 * unit)
+    if QPointF.dotProduct(shaft - tail, along) <= SHAFT * unit:
+        return head  # to the next square: the head alone fills the gap
+    path = QPainterPath(tail + along * (SHAFT / 2 * unit))
+    path.lineTo(shaft)
+    return _stroke(path, SHAFT * unit).united(head).simplified()
 
 
 def _part(progress: float, begin: float, finish: float) -> float:
@@ -84,32 +78,97 @@ def _part(progress: float, begin: float, finish: float) -> float:
     return t * t * (3 - 2 * t)
 
 
+def _square(unit: float, cell: Cell, inset: float) -> QRectF:
+    return QRectF((cell[0] + inset) * unit, (cell[1] + inset) * unit,
+                  (1 - 2 * inset) * unit, (1 - 2 * inset) * unit)
+
+
+def _frame(unit: float, cell: Cell, away_from: Cell, closed: float) -> QPainterPath:
+    """The rounded square. It is drawn from behind the piece, both ways round,
+    until the ends meet where the arrow starts."""
+    ring = QPainterPath()
+    inset = FRAME / 2 + 0.01
+    ring.addRoundedRect(_square(unit, cell, inset), ROUND * unit, ROUND * unit)
+    if closed >= 1:
+        return ring
+    behind = QPointF((cell[0] + 0.5) * unit, (cell[1] + 0.5) * unit) - QPointF(
+        away_from[0] - cell[0], away_from[1] - cell[1]) * unit
+    points = [ring.pointAtPercent(i / 120) for i in range(120)]
+    first = min(range(120), key=lambda i: (points[i] - behind).manhattanLength())
+    reach = round(60 * closed)
+    part = QPainterPath(points[(first - reach) % 120])
+    for i in range(first - reach + 1, first + reach + 1):
+        part.lineTo(points[i % 120])
+    return part
+
+
+def _corners(unit: float, cell: Cell, start: Cell, grown: float) -> QPainterPath:
+    """Marks in the corners. An arrow that comes in through a corner takes its place."""
+    dx, dy = start[0] - cell[0], start[1] - cell[1]
+    taken = (1 if dx < 0 else -1, 1 if dy < 0 else -1) if abs(dx) == abs(dy) else None
+    box = _square(unit, cell, FRAME / 2 + 0.01)
+    bend, arm = ROUND * unit, CORNER * unit * grown
+    marks = QPainterPath()
+    for x, right in ((box.left(), 1), (box.right(), -1)):
+        for y, down in ((box.top(), 1), (box.bottom(), -1)):
+            if (right, down) == taken:
+                continue
+            marks.moveTo(x, y + down * (bend + arm))
+            marks.lineTo(x, y + down * bend)
+            marks.quadTo(x, y, x + right * bend, y)
+            marks.lineTo(x + right * (bend + arm), y)
+    return marks
+
+
+def _shine(painter: QPainter, unit: float, path: QPainterPath, colour: QColor, seen: float) -> None:
+    """A line with a soft light around it."""
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    for width, strength in ((FRAME + 2 * GLOW, 0.16), (FRAME + GLOW, 0.24), (FRAME, 1.0)):
+        light = QColor(colour)
+        light.setAlphaF(strength * seen)
+        painter.setPen(QPen(light, width * unit, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(path)
+
+
 def paint_arrow(
     painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
     colour: QColor = BLUE,
 ) -> None:
     unit = side / 8
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    # A thin line along the very edge of the square. The piece stays clear.
-    line = QColor(colour)
-    line.setAlphaF(_part(progress, 0, 0.35))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    pen = QPen(line, EDGE * unit)
-    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-    painter.setPen(pen)
-    inset = EDGE / 2 * unit
-    painter.drawRect(QRectF(start[0] * unit + inset, start[1] * unit + inset,
-                            unit - 2 * inset, unit - 2 * inset))
-    grown = _part(progress, 0.25, 1)
+    closed, grown, landed = (_part(progress, *stage) for stage in
+                             ((0, 0.45), (0.3, 0.85), (0.7, 1)))
+    painter.save()
+    painter.setClipRect(_square(unit, start, 0))
+    _shine(painter, unit, _frame(unit, start, end, closed), colour, min(1.0, closed * 3))
+    if landed:
+        painter.setClipRect(_square(unit, end, 0))
+        _shine(painter, unit, _corners(unit, end, start, landed), colour, landed)
+    painter.restore()
     if grown == 0:
         return
 
-    painter.setOpacity(painter.opacity() * _part(progress, 0.25, 0.45))
-    shape = _arrow_shape(unit, start, end, grown)
+    tail, tip = _line(unit, start, end)
+    along = _towards(QPointF(0, 0), tip - tail, 1)
+    length = QPointF.dotProduct(tip - tail, along)
+    begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
+    now = tail + along * (begin + (length - begin) * grown)
+    shape = _arrow_shape(unit, tail, now)
+    fade = QLinearGradient(tail, now)  # it grows out of the frame
+    edge = QLinearGradient(tail, now)
+    far = length > 2 * HEAD_LENGTH * unit
+    for at, strength in ((0.0, 0.45 if far else 1.0), (0.5, 0.9 if far else 1.0), (1.0, 1.0)):
+        ink, white = QColor(colour), QColor(255, 255, 255)
+        ink.setAlphaF(strength)
+        white.setAlphaF(0.75 * strength)
+        fade.setColorAt(at, ink)
+        edge.setColorAt(at, white)
+    painter.setOpacity(painter.opacity() * _part(progress, 0.3, 0.5))
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(255, 255, 255, 200))  # keeps it clear of dark squares
-    painter.drawPath(shape.united(_stroke(shape, 0.035 * unit)))
-    painter.setBrush(colour)
+    painter.setBrush(edge)  # a hairline keeps it clear of dark squares
+    painter.drawPath(_stroke(shape, 0.036 * unit).subtracted(shape))
+    painter.setBrush(fade)
     painter.drawPath(shape)
 
 
@@ -123,7 +182,11 @@ def arrow_mask(start: Cell, end: Cell) -> np.ndarray:
     image.fill(0)
     painter = QPainter(image)
     paint_arrow(painter, side, start, end)
-    painter.fillPath(_stroke(_route(CELL, start, end), (HEAD_WIDTH + 0.16) * CELL), QColor("black"))
+    tail, tip = _line(CELL, start, end)
+    lane = QPainterPath(tail)
+    lane.lineTo(_towards(tail, tip, max(HEAD_LENGTH * CELL, math.hypot(
+        tip.x() - tail.x(), tip.y() - tail.y())) - HEAD_WIDTH / 2 * CELL))
+    painter.fillPath(_stroke(lane, (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
     painter.end()
     pixels = np.frombuffer(image.constBits(), np.uint8).reshape(side, image.bytesPerLine() // 4, 4)
     covered = (pixels[:, :side, 3] > 0).astype(np.uint8)
