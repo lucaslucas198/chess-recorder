@@ -54,6 +54,8 @@ Still open:
   and that the permissions stay on after the first update that comes by itself.
 - Chess.com and Lichess themselves were never tested, only a practice page that behaves like them.
 - At Speed 0.3 a slow, busy test Mac took 0.37 seconds in the middle (0.22 to 0.44, the first move 0.70).
+- Releases are now built and tried on macOS 26 only: for an hour GitHub had no free Mac with macOS 15.
+  The programs inside ask for the same macOS versions as before.
 - Not tried: Windows, several screens.
 - The highest Elo levels need longer than a move time of 0.3 gives them, so they play below their number there.
 - The piece reader could be trained again with all the board styles collected so far.
