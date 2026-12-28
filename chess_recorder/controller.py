@@ -70,6 +70,7 @@ class Controller:
         self.opening = ""
         self.event = ""  # what happened last on the board
         self.ai = AiReader()
+        self._shot: Optional[np.ndarray] = None  # what the screen showed last
         # Exact templates, learned only for piece styles the network misreads.
         self.templates = templates
         self.learned = PieceReader()
@@ -154,7 +155,7 @@ class Controller:
             return False
         if now < self._quiet_until:
             return False
-        frame = cv2.resize(self.grab(), (CELL * 8, CELL * 8), interpolation=cv2.INTER_AREA)
+        frame = self._look()
 
         if self._covered is not None:
             self._watch_through_arrow(frame, now)
@@ -197,6 +198,14 @@ class Controller:
         else:
             self._give_up_on_stuck_move(now)
         return bool(event)
+
+    def _look(self) -> np.ndarray:
+        """The board as it is now. Mostly nothing has changed, then it is the same picture."""
+        shot = self.grab()
+        if self._shot is None or not vision.same(shot, self._shot):
+            self._shot = shot
+            self._frame = cv2.resize(shot, (CELL * 8, CELL * 8), interpolation=cv2.INTER_AREA)
+        return self._frame
 
     def _watch_through_arrow(self, frame: np.ndarray, now: float) -> None:
         """Keep the arrow while a piece is picked up; go once a move is played."""
@@ -471,14 +480,21 @@ def changes(
     a: np.ndarray, b: np.ndarray, covered: Optional[np.ndarray] = None, limit: float = 5.0
 ) -> np.ndarray:
     """Which squares changed noticeably, by row and column, ignoring `covered` pixels."""
-    difference = cv2.absdiff(a, b).max(axis=2).astype(np.float32)
-    shape = (8, CELL, 8, CELL)
+    if a is b:
+        return np.zeros((8, 8), bool)
+    blue, green, red = cv2.split(cv2.absdiff(a, b))
+    difference = cv2.max(cv2.max(blue, green), red)
     if covered is None:
-        return difference.reshape(shape).mean(axis=(1, 3)) > limit
-    weight = (~covered).astype(np.float32)
-    total = (difference * weight).reshape(shape).sum(axis=(1, 3))
-    count = weight.reshape(shape).sum(axis=(1, 3))
-    return (total / np.maximum(count, 1) > limit) & (count > 60)
+        return _per_square(difference) / np.float32(CELL * CELL) > limit
+    difference[covered] = 0
+    count = CELL * CELL - _per_square(covered.astype(np.uint8))
+    return (_per_square(difference) / np.maximum(count, 1) > limit) & (count > 60)
+
+
+def _per_square(values: np.ndarray) -> np.ndarray:
+    """The sum over each square of the board."""
+    corners = cv2.integral(values)[::CELL, ::CELL]
+    return np.diff(np.diff(corners, axis=0), axis=1).astype(np.float32)
 
 
 def differs(

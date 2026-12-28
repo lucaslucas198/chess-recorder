@@ -6,7 +6,7 @@ import sys
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import chess
 import chess.svg
@@ -34,7 +34,7 @@ from .rating import RatingReader, strips
 from .screen import Capture, Mouse, MouseTaken, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
-from .vision import Rect, find_board
+from .vision import Rect, find_board, same
 from .welcome import Welcome
 from .widgets import Dial, Fold, Row, Segments, Switch
 
@@ -183,6 +183,7 @@ class Window(Pane):
         self.paused = False
         self.picker: Optional[AreaPicker] = None
         self._last_search = float("-inf")
+        self._searched: Dict[str, Tuple[np.ndarray, Optional[Rect]]] = {}  # by screen
         self._icon = ""
         self._face: tuple = ()  # what the icon in the Dock or taskbar shows
         self._last_face = float("-inf")
@@ -516,12 +517,16 @@ class Window(Pane):
         self._last_search = time.monotonic()
         for screen in QGuiApplication.screens():
             area = to_native(QRectF(screen.geometry()), screen)
-            found = find_board(self.capture.grab(area.x(), area.y(), area.width(), area.height()))
-            if found:
-                return _board_area(found, area), screen
+            shot = self.capture.grab(area.x(), area.y(), area.width(), area.height())
+            seen = self._searched.get(screen.name())
+            if seen is None or not same(shot, seen[0]):  # an unchanged screen gives the same answer
+                seen = self._searched[screen.name()] = (shot, find_board(shot))
+            if seen[1]:
+                return _board_area(seen[1], area), screen
         return None
 
     def _use(self, area: QRectF, screen: QScreen, by_hand: bool) -> None:
+        self._searched.clear()
         self.area, self.picked_by_hand, self.board_screen = area, by_hand, screen
         place = to_logical(area, screen).toRect()
         self.view.place(place, screen.geometry())
