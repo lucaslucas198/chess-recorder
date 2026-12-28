@@ -18,5 +18,5 @@ def wait(s):
 def cpu(n,s=6):
     t,c=time.time(),time.process_time(); wait(s); print(f"{sys.argv[1]:8} {n:22} {100*(time.process_time()-c)/(time.time()-t):5.1f}% of a core | {w.title.text()} | {w.detail.text()}",flush=True)
 w=A.Window(); w.move(sc.width()-330,60); w.show(); wait(3); w.timer.start(A.TICK_MS) if not w.timer.isActive() else None
-cpu("no board"); g=chess.Board(); b.show_board(g); wait(5); cpu("arrow shown"); g.push_san("e4"); b.show_board(g); wait(3); cpu("their turn")
+cpu("no board"); g=chess.Board(); b.show_board(g); wait(5); os.system(f"screencapture -x out-glass/{sys.argv[1][:3]}.png"); cpu("arrow shown"); g.push_san("e4"); b.show_board(g); wait(3); cpu("their turn")
 os._exit(0)
