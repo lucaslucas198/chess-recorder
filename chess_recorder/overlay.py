@@ -15,17 +15,15 @@ from PySide6.QtWidgets import QWidget
 from .vision import CELL
 
 Cell = Tuple[int, int]
-BLUE = QColor(61, 134, 238)  # Stockfish's move
-GOLD = QColor(245, 138, 44)  # a gambit's move
-DRAW_MS = 500  # a frame closes around the piece, the arrow grows, the target lights up
+BLUE = QColor(47, 120, 234)  # Stockfish's move
+GOLD = QColor(240, 127, 28)  # a gambit's move
+DRAW_MS = 400  # a frame appears around the piece, and the arrow grows out of it
 FADE_MS = 160
-FRAMED_AT, ARROW_AT = 0.5, 0.25  # when the frame is closed, and when the arrow sets out
+FRAMED_AT, ARROW_AT = 0.4, 0.2  # when the frame is there, and when the arrow sets out
 # Sizes are in squares. Nothing is drawn on the piece that moves or the one it takes.
 FRAME = 0.055  # the line around the piece's square
 ROUND = 0.15  # its corners
-GLOW = 0.05  # how soft its edges are
-TARGET = 0.65  # how strong the frame on the target is
-SHAFT = 0.10
+SHAFT = 0.12
 HEAD_WIDTH, HEAD_LENGTH = 0.38, 0.31
 NOTCH = 0.06  # how far the back of the head is cut in
 SOFT = 0.09  # rounds the corners of the arrow
@@ -46,7 +44,7 @@ def _line(unit: float, start: Cell, end: Cell, takes: bool) -> Tuple[QPointF, QP
     tail = (CORNER_GAP if dx == dy else TAIL_GAP) * slant
     reach = math.hypot(dx, dy)
     if takes:  # a piece on the very next square leaves room for a short head only
-        reach = max(reach - TIP_GAP * slant, tail + 0.65 * HEAD_LENGTH)
+        reach = max(reach - TIP_GAP * slant, tail + 0.8 * HEAD_LENGTH)
     return _towards(a, b, tail * unit), _towards(a, b, reach * unit)
 
 
@@ -91,68 +89,29 @@ def _square(unit: float, cell: Cell, inset: float) -> QRectF:
                   (1 - 2 * inset) * unit, (1 - 2 * inset) * unit)
 
 
-def _frame(unit: float, cell: Cell, away_from: Cell, closed: float) -> QPainterPath:
-    """The rounded square. It is drawn from behind the piece, both ways round,
-    until the ends meet where the arrow starts."""
-    ring = QPainterPath()
-    inset = FRAME / 2 + 0.01
-    ring.addRoundedRect(_square(unit, cell, inset), ROUND * unit, ROUND * unit)
-    if closed >= 1:
-        return ring
-    behind = QPointF((cell[0] + 0.5) * unit, (cell[1] + 0.5) * unit) - QPointF(
-        away_from[0] - cell[0], away_from[1] - cell[1]) * unit
-    points = [ring.pointAtPercent(i / 120) for i in range(120)]
-    first = min(range(120), key=lambda i: (points[i] - behind).manhattanLength())
-    reach = round(60 * closed)
-    part = QPainterPath(points[(first - reach) % 120])
-    for i in range(first - reach + 1, first + reach + 1):
-        part.lineTo(points[i % 120])
-    return part
-
-
-def _soft_line(painter: QPainter, unit: float, path: QPainterPath, colour: QColor,
-               seen: float = 1.0, filled: bool = False) -> None:
-    """A line, or a filled shape, with the same soft edge. Everything is drawn with this."""
-    line = 0.0 if filled else FRAME
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for width, strength in ((line + 2 * GLOW, 0.16), (line + GLOW, 0.24), (line, 1.0)):
-        light = QColor(colour)
-        light.setAlphaF(strength * seen)
-        if width:
-            painter.setPen(QPen(light, width * unit, Qt.PenStyle.SolidLine,
-                                Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawPath(path)
-        else:
-            painter.fillPath(path, light)
-
-
 def paint_arrow(
     painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
     colour: QColor = BLUE, takes: bool = True, framed: bool = False,
 ) -> None:
-    """The same frame on both squares, lighter on the target, and an arrow between them.
-    `takes`: there is a piece on the target. `framed`: the first frame is already there."""
+    """A frame around the piece and an arrow out of it, in one flat colour.
+    `takes`: there is a piece on the target. `framed`: the frame is already there."""
     unit = side / 8
+    painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    closed, grown, landed = (_part(progress, *stage) for stage in
-                             ((0, FRAMED_AT), (ARROW_AT, 0.85), (0.55, 1)))
-    if framed:
-        closed = 1.0
-    if landed:
-        painter.save()
-        painter.setClipRect(_square(unit, end, 0))
-        _soft_line(painter, unit, _frame(unit, end, start, 1), colour, TARGET * landed)
-        painter.restore()
+    seen = painter.opacity()
+    grown = _part(progress, ARROW_AT, 1)
     if grown:
         tail, tip = _line(unit, start, end, takes)
         along = _towards(QPointF(0, 0), tip - tail, 1)
         length = QPointF.dotProduct(tip - tail, along)
         begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
-        shape = _arrow_shape(unit, tail, tail + along * (begin + (length - begin) * grown))
-        _soft_line(painter, unit, shape, colour, _part(progress, ARROW_AT, 0.5), filled=True)
-    painter.save()  # the frame goes over the arrow's end, so that the two are one
-    painter.setClipRect(_square(unit, start, 0))
-    _soft_line(painter, unit, _frame(unit, start, end, closed), colour, min(1.0, closed * 3))
+        painter.setOpacity(seen * _part(progress, ARROW_AT, 0.5))
+        painter.fillPath(_arrow_shape(unit, tail, tail + along * (begin + (length - begin) * grown)),
+                         colour)
+    painter.setOpacity(seen * (1.0 if framed else _part(progress, 0, FRAMED_AT)))
+    painter.setPen(QPen(colour, FRAME * unit))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(_square(unit, start, FRAME / 2 + 0.01), ROUND * unit, ROUND * unit)
     painter.restore()
 
 

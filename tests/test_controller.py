@@ -135,7 +135,7 @@ def test_the_arrow_knows_whether_it_takes_a_piece(make):
     controller, clock = make(site)
     for move, takes in (("e2e4", False), ("e4d5", True)):
         best = Analysis(chess.Move.from_uci(move), 0.6, "1.1", True)
-        controller.engine.look = lambda _board, best=best: best
+        controller.engine.look = lambda board, best=best: best if best.move in board.legal_moves else None
         clock.run(0.6)
         assert site.arrow and site.takes == takes
         site.board.push_uci(move)

@@ -38,7 +38,7 @@ def test_the_arrow_keeps_off_the_pieces(start, end):
     whole = painted(start, end, 1.0)
     assert middle(whole, start, 0.7) == 0
     assert middle(whole, end, 0.3) == 0 and middle(whole, end, 0.7) < 0.12
-    assert middle(whole, end, 1.0) > 0.05  # but the target is marked
+    assert middle(whole, end, 1.0) > 0.005  # but the tip is on the target
     free = painted(start, end, 1.0, takes=False)  # nothing there to cover
     assert middle(free, start, 0.7) == 0 and middle(free, end, 0.3) > 0.1
 
