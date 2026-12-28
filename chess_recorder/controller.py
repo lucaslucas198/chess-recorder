@@ -190,7 +190,7 @@ class Controller:
         self._lost_since, self._lost = None, False
 
         if event:
-            self.event = event
+            self.event, self.auto_problem = event, ""
             self._forget_position()
             self._name_opening(event)
         if self._reading == self.tracker.board.piece_map():
@@ -356,6 +356,7 @@ class Controller:
                 self._quiet_until = now + RESULT_TIME  # it covers the board
                 self._previous = None
             return
+        self.result = ""  # a new game, or a takeback
         ours = board.turn == self.bottom
         if self.engine:  # at a quick pace there is less time to think
             self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))
@@ -380,7 +381,8 @@ class Controller:
             return
         if analysis is None:
             if self.engine.error:
-                self._say("Stockfish stopped working", self.engine.error)
+                self._say("Stockfish stopped working",
+                          f"I'll try again at the next move. Reason: {self.engine.error}")
             elif ours:
                 self._say("Thinking…")
             else:

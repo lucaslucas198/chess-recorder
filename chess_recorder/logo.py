@@ -1,7 +1,7 @@
 """The app's logo: a knight in the corner marks that the app puts around a square.
 
 Everything is drawn here, so it is sharp at every size: the icon in the Dock and
-the taskbar, the small one in the menu bar, and the live one that shows the move.
+the taskbar, the small one in the menu bar, and the live one that shows which piece to move.
 """
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ import chess
 import chess.svg
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-    QRadialGradient,
+    QColor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
 )
 from PySide6.QtSvg import QSvgRenderer
 
@@ -38,9 +37,9 @@ def corner_marks(box: QRectF, bend: float, arm: float) -> QPainterPath:
     return path
 
 
-def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT, square: str = "",
+def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT,
                colour: QColor = BLUE, margin: float = MARGIN, turn: float = 0.0) -> None:
-    """`margin` is the empty edge that a Mac icon has. `square` turns it into the live icon."""
+    """`margin` is the empty edge that a Mac icon has. `turn` tips the piece over, in degrees."""
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.translate(area.topLeft())
@@ -71,41 +70,21 @@ def paint_logo(painter: QPainter, area: QRectF, piece: chess.Piece = KNIGHT, squ
         glow.setColorAt(at, light)
     painter.fillRect(QRectF(0, 0, 1, 1), glow)
 
-    if tiny:  # nobody could read it
-        square = ""
-    lift = 0.09 if square else 0.0
     inset = 0.13 if small else 0.145
     line = 0.085 if small else 0.052
-    if not (tiny or small and square):
+    if not tiny:
         painter.setPen(QPen(QColor("white") if bright else colour.lighter(125), line,
                             Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                             Qt.PenJoinStyle.RoundJoin))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(corner_marks(QRectF(inset, inset, 1 - 2 * inset, 1 - 2 * inset), 0.10, 0.07))
-    if square:
-        size = 0.86 if small else 0.64
-    else:
-        size = 1.0 if tiny else 0.76 if small else 0.70
+    size = 1.0 if tiny else 0.76 if small else 0.70
     painter.save()
-    painter.translate(0.5, 0.5 - lift)
+    painter.translate(0.5, 0.5)
     painter.rotate(turn)
     drawing = QSvgRenderer(QByteArray(chess.svg.piece(piece).encode()))
     drawing.render(painter, QRectF(-size / 2, -size / 2, size, size))
     painter.restore()
-    if square:
-        font = QFont()
-        font.setPixelSize(100)
-        font.setWeight(QFont.Weight.Black)
-        text = QPainterPath()
-        text.addText(0, 0, font, square)
-        box = text.boundingRect()
-        painter.translate(0.5, 0.80)
-        painter.scale(0.0030, 0.0030)
-        painter.translate(-box.center().x(), -box.center().y())
-        painter.setPen(QPen(QColor(10, 14, 22, 230), 26, Qt.PenStyle.SolidLine,
-                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.drawPath(text)
-        painter.fillPath(text, QColor("white"))
     painter.restore()
 
 
@@ -131,9 +110,9 @@ def logo_picture() -> QPixmap:
     return _icon((256,), margin=0.0).pixmap(256, 256)
 
 
-def move_icon(piece: chess.Piece, square: str, gambit: bool) -> QIcon:
-    """The piece to move and where to."""
-    return _icon(LIVE_SIZES, piece=piece, square=square, colour=GOLD if gambit else BLUE)
+def move_icon(piece: chess.Piece, gambit: bool) -> QIcon:
+    """The piece to move, in orange for a gambit."""
+    return _icon(LIVE_SIZES, piece=piece, colour=GOLD if gambit else BLUE)
 
 
 def result_icon(won: Optional[bool], side: chess.Color) -> QIcon:

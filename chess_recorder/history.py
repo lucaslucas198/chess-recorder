@@ -36,7 +36,7 @@ class Record(NamedTuple):
         return (self.won + self.other / 2 + 1) / (self.games + 2)
 
     def __str__(self) -> str:
-        return f"{self.won} won, {self.lost} lost" + (f", {self.other} open" if self.other else "")
+        return f"{self.won} won, {self.lost} lost" + (f", {self.other} other" if self.other else "")
 
 
 class Slip(NamedTuple):

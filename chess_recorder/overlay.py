@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
-    QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
+    QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
 )
 from PySide6.QtWidgets import QWidget
 
@@ -319,13 +319,17 @@ class EvalBar(_Glass):
         font = painter.font()
         font.setPixelSize(10)
         font.setBold(True)
+        label = self._label.replace("1/2-1/2", "½")
+        wide = QFontMetricsF(font).horizontalAdvance(label)
+        if wide > self.WIDTH - 2:  # a long score gets smaller letters
+            font.setPixelSize(int(10 * (self.WIDTH - 2) / wide))
         painter.setFont(font)
         ahead = self._target >= 0.5  # the score stands at the leader's end
         painter.setPen(theirs if ahead else mine)
         painter.drawText(area.adjusted(-4, 6, 4, -6),
                          Qt.AlignmentFlag.AlignHCenter
                          | (Qt.AlignmentFlag.AlignBottom if ahead else Qt.AlignmentFlag.AlignTop),
-                         self._label)
+                         label)
         painter.setClipping(False)
         painter.setPen(QPen(QColor(140, 140, 140, 150), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -372,7 +376,7 @@ class AreaPicker(_Overlay):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 140))  # the words are readable on a white page
         painter.setPen(QColor("white"))
         font = painter.font()
         font.setPointSize(18)

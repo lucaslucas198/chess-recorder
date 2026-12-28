@@ -70,9 +70,10 @@ QWidget { color: #f1f3f5; font-size: 13px; }
 #list { background: transparent; }
 QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: #454b53; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: rgba(255,255,255,0.18); border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px; }
+QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px;
+  placeholder-text-color: #aab2bb; }
 QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.14); border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #2578ff; border-radius: 2px; }
 QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #ffffff; }
@@ -94,7 +95,8 @@ QMenu::item { padding: 6px 14px 6px 10px; border-radius: 8px; }
 QMenu::item:selected { background: #393e45; }
 QPushButton#soft { background: rgba(255,255,255,0.08); color: #f1f3f5; }
 QPushButton#soft:hover { background: rgba(255,255,255,0.13); }
-QPlainTextEdit { background: rgba(255,255,255,0.055); border: none; border-radius: 10px; padding: 6px 8px; }
+QPlainTextEdit { background: rgba(255,255,255,0.055); border: none; border-radius: 10px; padding: 10px 12px;
+  placeholder-text-color: #aab2bb; }
 QToolTip { background: #282b30; color: #f1f3f5; border: 1px solid #393e45; }
 """
 
@@ -283,8 +285,8 @@ class Window(Pane):
         inside.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(12)
-        top.addWidget(self.logo)
-        top.addWidget(self.icon)
+        top.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignTop)  # stays put when the words need two lines
+        top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         top.addLayout(words, 1)
         inside.addLayout(top)
         inside.addWidget(self.opening)
@@ -333,13 +335,14 @@ class Window(Pane):
             dial.number.editingFinished.connect(self._step_back)
         self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
-        self.select = button("Select the board by hand", self._pick, opens=True)
+        self.select = button("Select the board by hand", self._pick, "soft", opens=True)
         self.more = button("More", self._toggle_more)
 
         # Under More: the recorded game, and two corrections.
         self.moves = QPlainTextEdit()
         self.moves.setReadOnly(True)
-        self.moves.setFixedHeight(70)
+        self.moves.document().setDocumentMargin(0)
+        self.moves.setFixedHeight(70)  # three whole lines
         self.moves.setPlaceholderText("Your game is recorded here.")
         extras = QWidget()
         below = QVBoxLayout(extras)
@@ -348,17 +351,18 @@ class Window(Pane):
         below.addWidget(self.moves)
         self.score = QLabel()
         self.score.setObjectName("hint")
+        self.score.setContentsMargins(4, 0, 4, 0)
         self.score.setToolTip("A game that stops before the end counts as won or lost\n"
                               "when one side was clearly winning.")
         below.addWidget(self.score)
-        self.copy = button("Copy game", self._copy)
-        below.addLayout(row(self.copy, button("Saved games", self._open_games, opens=True)))
+        self.copy = button("Copy game", self._copy, "soft")
+        below.addLayout(row(self.copy, button("Saved games", self._open_games, "soft", opens=True)))
         wrong = QLabel("Did I get something wrong?")
         wrong.setObjectName("hint")
-        wrong.setContentsMargins(0, 6, 0, 0)
+        wrong.setContentsMargins(4, 6, 4, 0)
         below.addWidget(wrong)
-        self.side = button("", self._wrong_side)  # they say what is right instead
-        self.turn = button("", self._wrong_turn)
+        self.side = button("", self._wrong_side, "soft")  # they say what is right instead
+        self.turn = button("", self._wrong_turn, "soft")
         below.addLayout(row(self.side, self.turn))
         below.addWidget(self.select)
         self.extras = Fold(extras)
@@ -379,7 +383,7 @@ class Window(Pane):
     def _toggle_more(self) -> None:
         opening = not self.extras.is_open
         total = self.history.total()
-        self.score.setText(f"{total.games} games to learn from: {total}" if total.games
+        self.score.setText(f"Your games: {total}" if total.games
                            else "I learn from your games as you play them.")
         self._name_corrections()
         self.extras.open(opening)
@@ -391,20 +395,26 @@ class Window(Pane):
         self.turn.setText("It's their turn" if c.tracker.board.turn == c.bottom else "It's my turn")
 
     def _say(self, title: str, detail: str = "", piece: str = "", fix: str = "") -> None:
+        pictured = bool(piece) or not fix and len(detail) < 26  # longer words need the room
         if (title, detail, fix) != (self.title.text(), self.detail.text(), self.fix.text()):
             self.title.setText(title)
-            self.title.setStyleSheet("font-size: 17px;" if len(title) > 16 else "")
+            self.title.setStyleSheet("font-size: 15px;" if piece and len(title) > 17 else
+                                     "font-size: 17px;" if len(title) > 16 else "")
             self.detail.setText(detail)
-            # Instructions need more room than a verdict.
-            self.detail.setFixedHeight(20 if len(detail) < 29 else 38 if len(detail) < 52 else 72)
-            self.fix.setText(fix)
-            self.fix.setVisible(bool(fix))
-        self.logo.setVisible(not (piece or fix) and len(detail) < 26)  # longer words need the room
+            self.detail.setVisible(bool(detail))  # a title alone stands in the middle
+            for words, least in ((self.title, 26), (self.detail, 20)):  # as high as they need
+                words.ensurePolished()
+                words.setFixedHeight(min(96, max(least, words.heightForWidth(178 if pictured else 242))))
+        if not fix:
+            self.fix.hide()
+        self.logo.setVisible(pictured and not piece)
         if piece != self._icon or not self._icon:
             self._icon = piece
             self.icon.setVisible(bool(piece))
             if piece:
                 self.icon.load(QByteArray(chess.svg.piece(chess.Piece.from_symbol(piece)).encode()))
+        self.fix.setText(fix)
+        self.fix.setVisible(bool(fix))  # what goes, goes first, or the window jumps
 
     # ------------------------------------------------------------ settings
 
@@ -472,14 +482,26 @@ class Window(Pane):
         a = self.area
         places = strips(a.x(), a.y(), a.width(),
                         (screen.x(), screen.y(), screen.width(), screen.height()))
-        shots = [place and self.capture.grab(*place) for place in places]
+        ours = to_native(QRectF(self.frameGeometry()), self.screen())
+
+        def without_us(shot: np.ndarray, place) -> np.ndarray:
+            """Our own window beside the board shows ratings too."""
+            k = shot.shape[1] / place[2]
+            left, top, right, bottom = (max(0, round(n * k)) for n in (
+                ours.left() - place[0], ours.top() - place[1],
+                ours.right() - place[0], ours.bottom() - place[1]))
+            shot[top:bottom, left:right] = 0
+            return shot
+
+        shots = [place and without_us(self.capture.grab(*place), place) for place in places]
 
         def work() -> Optional[int]:
             if self._reader is None:
                 self._reader = RatingReader()
             if permissions.MAC:
                 try:
-                    shots[:] = [place and self.capture.grab_sharp(*place) for place in places]
+                    shots[:] = [place and without_us(self.capture.grab_sharp(*place), place)
+                                for place in places]
                 except Exception:
                     pass  # the ordinary pictures will do
             picture = next((i, p) for i, p in enumerate(shots) if p is not None)
@@ -493,6 +515,9 @@ class Window(Pane):
     def _look_for_board(self) -> None:
         self.area, self.picked_by_hand = None, False
         self.controller.reset_view()
+        self._offer([])
+        self.opening.setToolTip("")
+        self.opening.hide()
         if permissions.can_see_screen():
             self._say("Open a chess board", "I'll find it by myself.", fix="Select it by hand")
         else:
@@ -560,7 +585,10 @@ class Window(Pane):
         margin = area.width() * 0.08
         whole = to_native(QRectF(screen.geometry()), screen)
         wide = area.adjusted(-margin, -margin, margin, margin).intersected(whole)
-        found = find_board(self.capture.grab(wide.x(), wide.y(), wide.width(), wide.height()))
+        try:
+            found = find_board(self.capture.grab(wide.x(), wide.y(), wide.width(), wide.height()))
+        except Exception:  # no picture: what the user drew will do
+            found = None
         self.show()
         self._toggle(paused=False)
         self._use(_board_area(found, wide) if found else area, screen, by_hand=True)
@@ -617,7 +645,7 @@ class Window(Pane):
         self.activateWindow()
 
     def _show_face(self, now: float) -> None:
-        """The icon in the Dock or taskbar shows the move, and how the game ended."""
+        """The icon in the Dock or taskbar shows the piece to move, and how the game ended."""
         c, arrow = self.controller, self.view.arrow.current
         board, face = c.tracker.board, ()
         if self.paused or self.area is None and not c.result:
@@ -625,8 +653,7 @@ class Window(Pane):
         elif c.result:
             face = "result", board.outcome().winner if board.outcome() else None, c.bottom
         elif arrow and c.move and board.piece_at(c.move.from_square):
-            face = ("move", board.piece_at(c.move.from_square),
-                    chess.square_name(c.move.to_square), arrow.colour == GOLD)
+            face = "move", board.piece_at(c.move.from_square), arrow.colour == GOLD
         elif board.turn == c.bottom and self._face[:1] == ("move",):
             return  # the next arrow is on its way
         if face == self._face or now - self._last_face < FACE_EVERY:
@@ -664,7 +691,7 @@ class Window(Pane):
             self._step(now)
         except Exception as error:
             self._toggle(paused=True)
-            self._say("Something went wrong", str(error))
+            self._say("Something went wrong", f"Press Resume to try again. Reason: {error}")
 
     def _step(self, now: float) -> None:
         if self.area is None:
@@ -675,7 +702,7 @@ class Window(Pane):
             return
 
         changed = self.controller.tick(now)
-        if self.controller.lost and not self.picked_by_hand and now - self._last_search > REFIND_EVERY:
+        if self.controller.lost and now - self._last_search > REFIND_EVERY:
             if not self._follow_board():
                 return
         if changed:
@@ -700,7 +727,7 @@ class Window(Pane):
             man = c.tracker.board.piece_at(c.move.from_square)
             piece = man.symbol() if man else ""
         self._say(c.title, c.auto_problem or c.detail, piece,
-                  "" if c.engine else "Choose Stockfish")
+                  "" if c.engine and not c.engine.error else "Choose Stockfish")
         board = c.tracker.board
         self._offer([] if c.lost or not c.engine or board.turn != c.bottom
                     or self.plan.next(board)
@@ -708,6 +735,7 @@ class Window(Pane):
         name = "" if c.lost else c.opening
         if name != self.opening.toolTip():
             self.opening.setToolTip(name)
+            self.opening.ensurePolished()  # or the first name is measured in another font
             self.opening.setText(self.opening.fontMetrics().elidedText(
                 name, Qt.TextElideMode.ElideRight, 240))
             self.opening.setVisible(bool(name))
@@ -716,6 +744,8 @@ class Window(Pane):
         """The page may have been scrolled or closed. False if the board is gone."""
         board = self._search()
         if board is None:
+            if self.picked_by_hand:
+                return True  # what the user chose stays until a board shows up
             over = self.controller.tracker.board.is_game_over() and self.controller.result
             self._look_for_board()
             if over:  # sites cover the board at the end; keep the good or bad news
@@ -741,10 +771,11 @@ class Window(Pane):
     def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[None]":
         if self.mouse is None:
             self.mouse = Mouse()
-        unit = self.area.width() / 8
+        area = self.area
+        unit = area.width() / 8
 
         def point(cell):
-            return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
+            return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = self._give_front(from_anyone=True)
         self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
@@ -752,6 +783,8 @@ class Window(Pane):
         def work() -> None:
             if was_in_front:
                 time.sleep(0.25)  # until the browser is really in front
+            if self.paused or self.area is not area or not self.options.auto_move:
+                return  # paused, switched off or moved in the meantime
             try:
                 self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
             except MouseTaken:
@@ -766,6 +799,12 @@ class Window(Pane):
             self.auto.setChecked(False)
             self.controller.auto_problem = (f"Allow Accessibility for {permissions.WHO}, "
                                             "then switch it on again.")
+            if self.area is None and not self.paused:  # no board yet that could show it
+                self._say(self.title.text(), self.controller.auto_problem, fix=self.fix.text())
+            return
+        if on and self.paused:  # whoever switches it on wants to go on
+            self._toggle(paused=False)
+            self.auto.setChecked(True)
             return
         self.options.auto_move = on
         self.pace_row.open(on)
@@ -788,7 +827,10 @@ class Window(Pane):
         window.activateWindow()
 
     def _gambits_closed(self) -> None:
-        self._say("Reading the board…")
+        if self.area is None and not self.paused:
+            self._look_for_board()
+        else:
+            self._say("Paused" if self.paused else "Reading the board…")
         self._step_back()
 
     def _offer(self, found: List[Gambit]) -> None:
@@ -796,8 +838,10 @@ class Window(Pane):
         if found == self.offered:
             return
         self.offered = found
-        self.offer.setText(f"Play {found[0].name}" if len(found) == 1
-                           else f"{len(found)} gambits fit here")
+        self.offer.ensurePolished()
+        self.offer.setText(self.offer.fontMetrics().elidedText(
+            f"Play {found[0].name}", Qt.TextElideMode.ElideRight, 222) if len(found) == 1
+            else f"{len(found)} gambits fit here")
         self.offer.setVisible(bool(found))
 
     def _take_offer(self) -> None:
@@ -807,6 +851,7 @@ class Window(Pane):
         elif found:
             menu, see_all = QMenu(self), []
             menu.setStyle(_BigIcons())
+            menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # or the round corners sit in a box
             for gambit in found[:MOST_OFFERED]:
                 record = self.history.record(gambit)
                 action = menu.addAction(QIcon(thumbnail(gambit)),
@@ -857,6 +902,8 @@ class Window(Pane):
         if not path:
             return
         self.engine_path = path
+        if self.controller.engine:  # perhaps the wrong file
+            self.controller.engine.close()
         self.controller.engine = Engine(path)
         self._apply_strength()
         self._save_settings()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
+from zipfile import BadZipFile
 
 import chess
 import cv2
@@ -297,7 +298,7 @@ class PieceReader:
                     Template(str(s), m, p)
                     for s, m, p in zip(data["symbols"], data["masks"], data["pixels"])
                 ]
-        except (OSError, KeyError, ValueError):
+        except (OSError, KeyError, ValueError, EOFError, BadZipFile):  # damaged: learn them again
             return False
         return self.ready
 

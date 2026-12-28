@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Callable, Sequence
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QPainter, QValidator
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QSlider, QWidget,
 )
@@ -133,6 +133,28 @@ class Segments(QWidget):
                              Qt.AlignmentFlag.AlignCenter, name)
 
 
+class _Number(QDoubleSpinBox):
+    """Takes any number and moves it into the range. Qt would refuse the last digit of 3500
+    where 3190 is the most, and turn the 350 that is left into the lowest value."""
+
+    def _bare(self, text: str) -> str:
+        text = "".join(text.removesuffix(self.suffix()).split())
+        if self.decimals():
+            return text.replace(",", ".")
+        return text.replace(",", "").replace(".", "")  # 1,600
+
+    def validate(self, text: str, at: int):
+        fine = all(c.isdecimal() or c == "." for c in self._bare(text))
+        return QValidator.State.Acceptable if fine else QValidator.State.Invalid, text, at
+
+    def valueFromText(self, text: str) -> float:  # noqa: N802
+        try:
+            typed = round(float(self._bare(text)), self.decimals())
+        except ValueError:  # nothing there: all stays as it was
+            return self.value()
+        return max(self.minimum(), min(self.maximum(), typed))
+
+
 class Dial(QWidget):
     """A slider with its number beside it. Drag the one or type the other."""
 
@@ -147,12 +169,11 @@ class Dial(QWidget):
         self.slider.setMinimumHeight(20)  # or the knob loses its upper edge
         self.slider.setRange(round(low / step), round(high / step))
         self.slider.setPageStep(max(1, round((high - low) / step / 20)))
-        self.number = QDoubleSpinBox()
+        self.number = _Number()
         self.number.setDecimals(0 if step >= 1 else 1)
         self.number.setRange(low, high)
         self.number.setSuffix(unit)
         self.number.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.number.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
         self.number.setKeyboardTracking(False)  # wait for Return, not for every digit
         self.number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.number.setFixedWidth(62)

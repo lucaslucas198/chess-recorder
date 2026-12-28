@@ -64,6 +64,8 @@ class Welcome(Pane):
         self.hint = QLabel()
         self.hint.setObjectName("detail")
         self.hint.setWordWrap(True)
+        self.hint.setMinimumHeight(34)  # two lines, so nothing moves when it gets shorter
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.go = QPushButton()
         self.go.setObjectName("main")
         self.go.clicked.connect(lambda _checked=False: self._go())
@@ -123,6 +125,7 @@ class Welcome(Pane):
             self.hint.setText(f"Switch on {WHO} in the list your Mac opens. Then quit {WHO} "
                               "and start me again.")
             self.go.setText("Quit")
+        self.setFixedHeight(self.layout().heightForWidth(self.width()))  # Qt squeezes it otherwise
 
     def _go(self) -> None:
         self._timer.stop()
