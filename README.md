@@ -12,7 +12,7 @@
 - **Learns from your games**: how each gambit goes for you, and the moves that cost you before
 - **Auto-play** that clicks the piece, then the square, as fast as you like
 - **Confetti** when you win, and a king that falls over when you lose
-- **An icon that plays along**: in the Dock or taskbar it shows the piece to move and where to
+- **An icon that plays along**: in the Dock or taskbar it shows the piece to move
 - **Win bar** beside the board, and every game saved as PGN
 
 ## Install on a Mac
