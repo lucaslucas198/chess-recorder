@@ -356,6 +356,7 @@ class Controller:
                 self._quiet_until = now + RESULT_TIME  # it covers the board
                 self._previous = None
             return
+        self.result = ""  # a new game, or a takeback
         ours = board.turn == self.bottom
         if self.engine:  # at a quick pace there is less time to think
             self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))

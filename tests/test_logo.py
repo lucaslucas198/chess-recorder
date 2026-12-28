@@ -84,6 +84,18 @@ def test_the_icon_shows_how_it_ended(window, run, faces, bottom, won):  # noqa: 
     assert faces[-1] == (won, bottom)
 
 
+def test_the_icon_forgets_the_last_game(window, run, faces):  # noqa: F811
+    run(1)
+    for move in ("f3", "e5", "g4", "Qh4#"):
+        window.capture.board.push_san(move)
+        run(0.6)
+    run(4)
+    assert faces[-1] == (False, chess.WHITE)
+    window.capture.board = chess.Board()
+    run(2)
+    assert faces[-1] == "logo"
+
+
 def test_the_menu_bar_icon_knows_what_is_going_on(window, run):  # noqa: F811
     run(1)
     window._add_tray()

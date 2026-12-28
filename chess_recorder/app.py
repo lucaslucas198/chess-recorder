@@ -482,14 +482,26 @@ class Window(Pane):
         a = self.area
         places = strips(a.x(), a.y(), a.width(),
                         (screen.x(), screen.y(), screen.width(), screen.height()))
-        shots = [place and self.capture.grab(*place) for place in places]
+        ours = to_native(QRectF(self.frameGeometry()), self.screen())
+
+        def without_us(shot: np.ndarray, place) -> np.ndarray:
+            """Our own window beside the board shows ratings too."""
+            k = shot.shape[1] / place[2]
+            left, top, right, bottom = (max(0, round(n * k)) for n in (
+                ours.left() - place[0], ours.top() - place[1],
+                ours.right() - place[0], ours.bottom() - place[1]))
+            shot[top:bottom, left:right] = 0
+            return shot
+
+        shots = [place and without_us(self.capture.grab(*place), place) for place in places]
 
         def work() -> Optional[int]:
             if self._reader is None:
                 self._reader = RatingReader()
             if permissions.MAC:
                 try:
-                    shots[:] = [place and self.capture.grab_sharp(*place) for place in places]
+                    shots[:] = [place and without_us(self.capture.grab_sharp(*place), place)
+                                for place in places]
                 except Exception:
                     pass  # the ordinary pictures will do
             picture = next((i, p) for i, p in enumerate(shots) if p is not None)
@@ -573,7 +585,10 @@ class Window(Pane):
         margin = area.width() * 0.08
         whole = to_native(QRectF(screen.geometry()), screen)
         wide = area.adjusted(-margin, -margin, margin, margin).intersected(whole)
-        found = find_board(self.capture.grab(wide.x(), wide.y(), wide.width(), wide.height()))
+        try:
+            found = find_board(self.capture.grab(wide.x(), wide.y(), wide.width(), wide.height()))
+        except Exception:  # no picture: what the user drew will do
+            found = None
         self.show()
         self._toggle(paused=False)
         self._use(_board_area(found, wide) if found else area, screen, by_hand=True)
@@ -756,10 +771,11 @@ class Window(Pane):
     def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[None]":
         if self.mouse is None:
             self.mouse = Mouse()
-        unit = self.area.width() / 8
+        area = self.area
+        unit = area.width() / 8
 
         def point(cell):
-            return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
+            return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = self._give_front(from_anyone=True)
         self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
@@ -767,6 +783,8 @@ class Window(Pane):
         def work() -> None:
             if was_in_front:
                 time.sleep(0.25)  # until the browser is really in front
+            if self.paused or self.area is not area or not self.options.auto_move:
+                return  # paused, switched off or moved in the meantime
             try:
                 self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
             except MouseTaken:
@@ -884,7 +902,7 @@ class Window(Pane):
         if not path:
             return
         self.engine_path = path
-        if self.controller.engine:
+        if self.controller.engine:  # perhaps the wrong file
             self.controller.engine.close()
         self.controller.engine = Engine(path)
         self._apply_strength()

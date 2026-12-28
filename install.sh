@@ -6,12 +6,15 @@ set -euo pipefail
 
 # So that an old one can't be opened by mistake. Only apps with our own identifier go.
 remove_other_copies() {
-  local id=io.github.lucaslucas198.chess-recorder other
+  local id=io.github.lucaslucas198.chess-recorder disk other
+  disk=$(/usr/bin/stat -f %d "$1") || return 0
   {
     ls -d /Applications/*.app "$HOME/Applications"/*.app 2>/dev/null || true
     mdfind "kMDItemCFBundleIdentifier == '$id'" 2>/dev/null || true  # anywhere else
   } | sort -u | while IFS= read -r other; do
-    [[ "$other" != /Volumes/* ]] && [ ! "$other" -ef "$1" ] || continue  # disks and backups stay
+    [[ "$other" == *.app && "$other" != /Volumes/* ]] && [ ! "$other" -ef "$1" ] || continue
+    # Other disks and backups stay, also when a link leads there.
+    [ "$(/usr/bin/stat -f %d "$other" 2>/dev/null)" = "$disk" ] || continue
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$other/Contents/Info.plist" 2>/dev/null)" = "$id" ] || continue
     if rm -rf "$other"; then echo "Removed another copy: $other"; else echo "Couldn't remove $other"; fi
   done
@@ -40,7 +43,7 @@ main() {
   pkill -x "Chess Recorder" && sleep 1 || true
   rm -rf "$app"
   ditto "$work/disk/Chess Recorder.app" "$app"
-  remove_other_copies "$app"
+  remove_other_copies "$app" || true  # the new one is in place, whatever happens here
   echo "Installed in $folder. Opening it…"
   open "$app"
 }

@@ -1,7 +1,9 @@
 """The window, driven with a fake screen in place of the real one."""
 import chess
+import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 
 from chess_recorder import app, permissions
@@ -337,16 +339,6 @@ def test_the_corrections_say_what_is_right(window, run):
     assert window.side.text() == "I play White"
 
 
-def test_closing_the_gambits_says_what_really_happens(window):
-    window._open_gambits()
-    window.gambit_window.close()  # no board was found yet
-    assert window.title.text() == "Open a chess board"
-    window._toggle(paused=True)
-    window._open_gambits()
-    window.gambit_window.close()
-    assert window.title.text() == "Paused"
-
-
 def test_auto_play_goes_on_after_a_pause(window):
     window._toggle(paused=True)
     window.auto.setChecked(True)
@@ -371,3 +363,105 @@ def test_auto_play_without_permission_says_so_before_a_board_is_found(window, mo
     window._look_for_board()
     window.auto.setChecked(True)
     assert not window.auto.isChecked() and "Accessibility" in window.detail.text()
+
+
+@pytest.mark.parametrize("typed, elo", [
+    ("3500", 3190), ("99999", 3190), ("350", 400), ("1605", 1605), ("1,600", 1600), ("abc", 1700), ("", 1700)])
+def test_any_number_can_be_typed(window, typed, elo):
+    box = window.level_dial.number
+    box.setValue(1700)
+    box.selectAll()
+    QTest.keyClick(box, Qt.Key.Key_Delete)
+    QTest.keyClicks(box, typed)
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert window.elo == elo and box.text() == str(elo)
+
+
+def test_seconds_can_be_typed_with_a_comma(window):
+    box = window.pace_dial.number
+    box.selectAll()
+    QTest.keyClicks(box, "2,4")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert window.options.pace == 2.4
+
+
+def test_our_own_number_is_not_their_rating(window, run, monkeypatch):
+    monkeypatch.setattr(window, "_step_aside", lambda *_: None)
+    window.capture.at = (40, 200)
+    run(1)
+    window.show()
+    window.move(480, 20)  # beside the board, as on a small screen
+    window._strength_chosen(app.FIXED)  # its number shows, 1600
+    QTest.qWait(300)
+    image = window.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+    ours = np.array(image.constBits(), np.uint8).reshape(image.height(), -1, 4)[:, :image.width(), :3]
+    screen, at = window.capture.grab(0, 0, 800, 800), window.geometry()
+    screen[at.top():at.top() + at.height(), at.left():at.left() + at.width()] = ours
+    window.capture.grab = lambda x, y, w, h: screen[round(y):round(y + h), round(x):round(x + w)].copy()
+    monkeypatch.setattr(window, "strength", app.MATCH)
+    window._last_rating = float("-inf")
+    window._look_for_rating(app.time.monotonic())
+    assert window._reading_rating.result(20) is None
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_closing_the_gambits_without_a_board(window, run, paused):
+    window.capture.at = (5000, 5000)
+    run(1)
+    if paused:
+        window.pause.click()
+    window.gambits.click()
+    window.gambit_window.close()
+    run(1)
+    assert window.title.text() == ("Paused" if paused else "Open a chess board")
+
+
+@pytest.mark.parametrize("junk", [b"", b"PK\x03\x04 cut short", b"hello"])
+def test_starts_with_a_damaged_file_of_pieces(window, junk):
+    app.TEMPLATES.parent.mkdir(exist_ok=True)
+    app.TEMPLATES.write_bytes(junk)
+    assert not app.Window().controller.learned.ready
+
+
+def test_another_stockfish_can_be_chosen_when_one_fails(window, run, monkeypatch):
+    broken = window.controller.engine = QuietEngine()
+    broken.error, closed = "It is no engine", []
+    broken.close = lambda: closed.append(True)
+    run(1)
+    assert window.title.text() == "Stockfish stopped working" and window.fix.text() == "Choose Stockfish"
+    monkeypatch.setattr(app.QFileDialog, "getOpenFileName", lambda *_: ("/right/one", ""))
+    monkeypatch.setattr(app, "Engine", lambda _path: QuietEngine())
+    window.fix.click()
+    run(1)
+    assert closed and window.controller.engine is not broken and window.fix.isHidden()
+
+
+def test_a_pause_stops_the_move_that_is_about_to_be_played(window, monkeypatch):
+    class Hands:
+        played = []
+
+        def set_time(self, _seconds):
+            pass
+
+        def play(self, *move):
+            self.played.append(move)
+
+    window.mouse = Hands()
+    monkeypatch.setattr(window, "_give_front", lambda **_: True)  # so it waits a moment first
+    for stop in (False, True):
+        window.area, window.options.auto_move = app.QRectF(0, 0, 400, 400), True
+        moving = window._play_on_screen((4, 6), (4, 4), None, False)
+        if stop:
+            window._toggle(paused=True)
+        assert moving.exception(5) is None
+        assert len(Hands.played) == 1
+
+
+def test_a_failed_picture_does_not_hide_the_window_for_good(window, monkeypatch):
+    def broken(*_place):
+        raise OSError("no picture")
+
+    monkeypatch.setattr(window.capture, "grab", broken)
+    window.hide()
+    window._snap(app.QRectF(10, 10, 400, 400), app.QApplication.primaryScreen())
+    assert window.isVisible() and window.picked_by_hand
