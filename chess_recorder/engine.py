@@ -161,7 +161,7 @@ class Engine:
         if board.is_game_over():
             return
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
-        second: Optional[chess.Move] = None
+        second, lines = None, self.lines
         limited = elo is not None and elo >= OWN_WEAKEST
         level = level_for(elo) if limited else OWN_WEAKEST
         if "UCI_Elo" in process.options:
@@ -171,7 +171,7 @@ class Engine:
         deep = depth_needed(level) if limited else 0
         # The highest levels may take longer, or they would be weaker than their number.
         limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
-        with process.analysis(board, limit, multipv=self.lines) as analysis:
+        with process.analysis(board, limit, multipv=lines) as analysis:
             with self._wake:
                 if self._wanted is not None or self._closed:
                     return
@@ -184,7 +184,7 @@ class Engine:
                         info.get("lowerbound") or info.get("upperbound")
                     ):
                         if info.get("multipv", 1) == 1:
-                            if latest and latest["pv"][0] != info["pv"][0]:
+                            if lines > 1 and latest and latest["pv"][0] != info["pv"][0]:
                                 second = latest["pv"][0]  # until the new second line comes
                             latest = info
                         else:
@@ -201,7 +201,8 @@ class Engine:
         if latest and self._wanted is None:
             found = _analysis(latest, True, second)
             if chosen and chosen != found.move:  # then the best one is the other good move
-                found = found._replace(move=chosen, second=_elsewhere(found.move, chosen) if self.lines > 1 else None)
+                second = _elsewhere(found.move, chosen) if lines > 1 else None
+                found = found._replace(move=chosen, second=second)
             self._answer = (fen, elo, found)
 
 

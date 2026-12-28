@@ -121,3 +121,11 @@ def test_a_jump_no_hand_could_make_is_ignored(mouse, monkeypatch):
     monkeypatch.setattr(Pointer, "position", property(lambda self: next(answers), Pointer.position.fset))
     mouse.play(START, END, None, False)
     assert mouse._mouse.at == HOME
+
+
+def test_a_move_in_a_hurry_takes_half_as_long(mouse):
+    mouse.hurry = True
+    mouse._mouse.speed = (900, 0)
+    mouse.play(START, END, None, False)
+    assert mouse.clock[0] < 0.05
+    assert mouse._mouse.log == [("press", START), ("release", START), ("press", END), ("release", END)]

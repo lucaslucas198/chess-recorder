@@ -186,6 +186,8 @@ class Mouse:
     SLOWLY = 0.05  # seconds for each step of a drag
     FASTEST = 5000  # points a second a hand can move the pointer
 
+    hurry = False  # for moves that have next to no time: shorter waits
+
     def __init__(self) -> None:
         from pynput import mouse  # needs a display, so imported on first use
 
@@ -207,7 +209,7 @@ class Mouse:
                 self._drag(start, end)
             else:
                 self._click(start)
-                self._nap(self.GAP)
+                self._wait(self.GAP)
                 self._click(end)
         if promotion:
             time.sleep(self.MENU)
@@ -245,10 +247,10 @@ class Mouse:
 
     def _click(self, place: Point) -> None:
         self._go("move", place)
-        self._nap(self.READY)
+        self._wait(self.READY)
         self._go("press", place)
         try:
-            self._nap(self.HOLD)
+            self._wait(self.HOLD)
         finally:
             self._go("release", place)
 
@@ -265,6 +267,9 @@ class Mouse:
             self._nap(self.SLOWLY)
         finally:
             self._go("release", end)
+
+    def _wait(self, seconds: float) -> None:
+        self._nap(seconds / 2 if self.hurry else seconds)
 
     @staticmethod
     def _nap(seconds: float) -> None:

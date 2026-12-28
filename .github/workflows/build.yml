@@ -115,7 +115,7 @@ jobs:
     if: github.ref == 'refs/heads/try-speed'
     strategy:
       fail-fast: false
-      matrix: {runner: [macos-26, macos-15]}
+      matrix: {runner: [macos-15]}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 14
     steps:
@@ -128,7 +128,7 @@ jobs:
         run: python try/still.py; for a in "300 10" "1200 10" "300 6 drag"; do python try/drift.py $a; done
         timeout-minutes: 3
       - if: always()
-        run: bash try/run.sh out-glass/wave python wave | tee wave.txt; python try/times.py < wave.txt; echo "plays $(grep -c PLAY wave.txt), moves $(grep -c 'SITE move' wave.txt)"
+        run: bash try/run.sh out-glass/fast python fast | tee wave.txt; python try/times.py < wave.txt; echo "plays $(grep -c PLAY wave.txt), moves $(grep -c 'SITE move' wave.txt)"
         timeout-minutes: 4
       - if: always()
         run: pip install -q pytest pytest-xdist; QT_QPA_PLATFORM=offscreen python -m pytest -q -n auto 2>&1 | tail -15

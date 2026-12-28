@@ -85,16 +85,24 @@ elif "speed" in sys.argv:
     def timed_play(*a):
         b=time.perf_counter(); r=play_(*a); print(f"{time.time():.3f} PLAY",round(a[4],3),"thought",round(engine.think_time,3),"handed over in %.3f"%(time.perf_counter()-b),flush=True); return r
     w.controller.play=timed_play
-    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s)
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
     at(2000,lambda:(speed(.3),w.auto.setChecked(True)))
     for k,s in ((14000,.5),(22000,1.0),(32000,2.0)): at(k,lambda s=s:speed(s))
     at(43000,lambda:(log("after the speeds"),w.close()))
+elif "fast" in sys.argv:
+    play_=w.controller.play
+    def told(*a): print(f"{time.time():.3f} PLAY drag",a[3],flush=True); return play_(*a)
+    w.controller.play=told
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
+    at(1500,lambda:setattr(M,"position",(780,600))); at(2300,lambda:(speed(.1),w.auto.setChecked(True)))
+    at(15000,lambda:speed(.2)); at(24000,lambda:speed(.3))
+    at(33000,lambda:(log("after"),print(t(),"SWITCH still on =",w.auto.isChecked(),flush=True),w.close()))
 elif "wave" in sys.argv:
     import subprocess
     play_=w.controller.play
     def told(*a): print(f"{time.time():.3f} PLAY drag",a[3],flush=True); return play_(*a)
     w.controller.play=told
-    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s)
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
     c=w.mapToGlobal(w.rect().center()); at(1500,lambda:setattr(M,"position",(780,600)))
     at(2000,lambda:subprocess.Popen([sys.executable,H+"/wave.py","36","700"]))
     at(2300,lambda:(speed(.3),w.second.isChecked() or w.second.click(),w.auto.setChecked(True)))

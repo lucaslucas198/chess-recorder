@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, focus, permissions, store
-from .controller import Controller, Options
+from .controller import HURRY, Controller, Options
 from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
@@ -37,7 +37,7 @@ from .tracker import GameTracker
 from .updates import Updates
 from .vision import Rect, find_board, same
 from .welcome import Welcome
-from .widgets import Dial, Fold, Row, Segments, Switch
+from .widgets import Dial, Fold, RangeDial, Row, Segments, Switch
 
 TICK_MS = 40
 QUICK_TICK_MS = 15  # while Auto-play is set to a quick pace
@@ -52,7 +52,7 @@ RATING_EVERY = 2.0
 RATING_FIRST = 0.6  # until their rating has been read
 MISSES = 3  # looks without a rating before asking for it
 MOST_OFFERED = 6  # gambits in the menu, the best for the user first
-FASTEST, SLOWEST = 0.3, 3.0  # seconds for one automatic move
+FASTEST, SLOWEST = 0.1, 10.0  # seconds for one automatic move
 FULL, MATCH, FIXED = range(3)  # how strong the engine plays
 
 # Flat and quiet: one shade for panes, no outlines, no shading. Greys are see-through for the glass.
@@ -157,9 +157,11 @@ class Window(Pane):
         keys = saved.get("gambits", [])
         self.plan = Plan([str(k) for k in keys] if isinstance(keys, list) else [])
         self.options = Options()  # auto-play is switched on by hand, every time
-        pace = saved.get("pace")
-        if isinstance(pace, (int, float)):
-            self.options.pace = max(FASTEST, min(SLOWEST, pace))
+        for name in ("pace", "pace_max"):  # the range a move's time is picked from
+            seconds = saved.get(name)
+            if isinstance(seconds, (int, float)):
+                setattr(self.options, name, max(FASTEST, min(SLOWEST, seconds)))
+        self.options.pace_max = max(self.options.pace, self.options.pace_max)
         self.options.second = saved.get("second") is True
 
         self.capture = Capture()
@@ -336,20 +338,15 @@ class Window(Pane):
         self.level_dial.setToolTip("Drag it, or type a number and press Return.")
         self.level_dial.moved.connect(self._elo_moved)
         self.level_dial.settled.connect(lambda _value: self._strength_changed())
-        self.pace_dial = Dial(FASTEST, SLOWEST, 0.1, self.options.pace, " s", backwards=True)
-        self.pace_dial.setToolTip("Seconds from their move to yours. Further right is faster.\n"
-                                  "Drag it, or type a number and press Return.")
+        self.pace_dial = RangeDial("Move time", FASTEST, SLOWEST, 0.1, self.options.pace,
+                                   self.options.pace_max, " s")
+        self.pace_dial.setToolTip("Each move takes a random time between these two, from their move to yours.\n"
+                                  "Drag the knobs, or type a number and press Return.")
         self.pace_dial.moved.connect(self._pace_moved)
-        self.pace_dial.settled.connect(lambda _value: self._save_settings())
-        pace_row = QWidget()
-        pace = QHBoxLayout(pace_row)
-        pace.setContentsMargins(4, 0, 0, 0)
-        pace.setSpacing(8)
-        pace.addWidget(QLabel("Speed"))
-        pace.addWidget(self.pace_dial, 1)
-        self.pace_row, self.elo_row = Fold(pace_row), Fold(self.level_dial)
-        for dial in (self.level_dial, self.pace_dial):  # typing needs the front; then give it back
-            dial.number.editingFinished.connect(self._step_back)
+        self.pace_dial.settled.connect(self._save_settings)
+        self.pace_row, self.elo_row = Fold(self.pace_dial), Fold(self.level_dial)
+        for number in (self.level_dial.number, *self.pace_dial.numbers):
+            number.editingFinished.connect(self._step_back)  # typing needs the front; then give it back
         self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
         self.select = button("Select the board by hand", self._pick, "soft", opens=True)
@@ -465,7 +462,7 @@ class Window(Pane):
     def _save_settings(self) -> None:
         store.update(SETTINGS, engine=self.engine_path, gambits=self.plan.keys,
                      strength=self.strength, elo=self.elo, pace=self.options.pace,
-                     second=self.options.second)
+                     pace_max=self.options.pace_max, second=self.options.second)
 
     # ------------------------------------------------------------ strength
 
@@ -478,8 +475,8 @@ class Window(Pane):
     def _elo_moved(self, elo: float) -> None:
         self.elo = round(elo)
 
-    def _pace_moved(self, seconds: float) -> None:
-        self.options.pace = round(seconds, 1)
+    def _pace_moved(self, shortest: float, longest: float) -> None:
+        self.options.pace, self.options.pace_max = round(shortest, 1), round(longest, 1)
         self._set_tick()
 
     def _strength_changed(self) -> None:
@@ -594,7 +591,7 @@ class Window(Pane):
         self._step_aside(place.united(self.view.bar.geometry()), screen)
         # After the start this window is in front. Not while a menu, a question or
         # a number is being used.
-        typing = any(d.number.hasFocus() for d in (self.pace_dial, self.level_dial))
+        typing = any(n.hasFocus() for n in (self.level_dial.number, *self.pace_dial.numbers))
         if not (typing or QApplication.activePopupWidget() or QApplication.activeModalWidget()):
             self._step_back()
 
@@ -828,6 +825,7 @@ class Window(Pane):
             return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = self._give_front(from_anyone=True)
+        hurry = self.controller.pace < HURRY
 
         def work() -> Union[float, bool, None]:
             """When it was done, or False if it didn't begin."""
@@ -835,6 +833,7 @@ class Window(Pane):
                 time.sleep(0.25)  # until the browser is really in front
             if self.paused or self.area is not area or not self.options.auto_move or button_down():
                 return False
+            self.mouse.hurry = hurry
             self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
             return None if was_in_front else time.monotonic()
 
