@@ -2,6 +2,9 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **Auto-play gave up whenever the user moved the mouse.** Letting go was meant as a courtesy, but
+  they wanted to go on using the mouse while it plays. Rule: "don't lock my mouse" means both work at
+  once. Test it with a mouse that never keeps still, for whole games.
 - **A check stopped at an answer instead of looking at the result.** Asked to quit, a Qt app tells the
   Mac "canceled" and closes a moment later; the script took that for a failure. Rule: a check looks at
   what happened (is it closed, is the new version there), not at what a command says about it.

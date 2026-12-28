@@ -76,9 +76,9 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
    at the bottom.
 3. Play the move. The arrow stays until you have.
 
-**Auto-play** makes the moves with your mouse and puts the pointer back after each one. Move
-the mouse and it lets go until your hand is still. To switch it off, press **Esc** or click the
-switch; a click in the middle of a move does it too.
+**Auto-play** makes the moves with a quick click. You can go on using your mouse meanwhile: the
+pointer is away for about a tenth of a second and comes back to your hand. It only waits while you
+hold the button down. To switch it off, press **Esc** or click the switch.
 
 **Speed** is the time from your opponent's move to yours, from 3 seconds down to 0.3: drag the
 slider, or type the number and press Return. Stockfish thinks inside that time, so very fast
@@ -101,8 +101,11 @@ Stockfish's score.
 
 ![Picking a gambit](docs/gambits.png)
 
-**More** has your recorded game, your results so far, and buttons to correct the app
-when it has your color or the turn wrong.
+**More** has a switch for a second arrow, your recorded game, your results so far, and buttons to
+correct the app when it has your color or the turn wrong.
+
+**Second-best move** adds a purple arrow for the next best move. Below full strength the blue arrow
+is the move that fits the level you chose, so the purple one can be the stronger of the two.
 
 The app learns only from games it recorded itself. It shows your record with a
 gambit, offers the ones that go well for you first, and tells you when you are

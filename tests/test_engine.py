@@ -133,3 +133,34 @@ def test_an_unexpected_error_does_not_end_the_thinking(monkeypatch):
     assert wait_for(lambda: len(boards) == 2) and not engine.error
     engine.close()
     assert not engine._thread.is_alive()
+
+
+def test_real_engine_finds_the_second_best_move():
+    engine = Engine(find_engine())
+
+    def answer(fen, lines, elo=None):
+        engine.lines, engine.elo, engine.think_time = lines, elo, 0.3
+        board = chess.Board(fen)
+        engine.watch(board)
+        until = time.monotonic() + 5
+        while time.monotonic() < until:
+            found = engine.look(board)
+            if found and found.final:
+                return found
+            time.sleep(0.01)
+        raise AssertionError("no answer")
+
+    try:
+        mate = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
+        assert answer(mate, 2).move.uci() == "a1a8"
+        assert answer(mate, 2).second not in (None, chess.Move.from_uci("a1a8"))
+        weak = answer(chess.STARTING_FEN, 2, 700)
+        assert weak.second and weak.second != weak.move
+        # The same pawn becoming another piece is no other arrow.
+        promotion = answer("7k/2P5/6K1/8/8/8/8/8 w - - 0 1", 2)  # mate as a queen or a rook
+        assert promotion.move.uci()[:4] == "c7c8"
+        assert promotion.second is None or promotion.second.uci()[:4] != "c7c8"
+        assert answer("7k/8/8/8/8/8/6q1/7K w - - 0 1", 2).second is None  # only one legal move
+        assert answer(chess.STARTING_FEN, 1).second is None
+    finally:
+        engine.close()

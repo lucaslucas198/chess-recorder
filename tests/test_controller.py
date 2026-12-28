@@ -4,11 +4,11 @@ from concurrent.futures import Future
 import chess
 import pytest
 
-from chess_recorder.controller import Controller, Options
+from chess_recorder.controller import MOUSE_TIME, WAY_BACK, Controller, Options
 from chess_recorder.engine import Analysis
 from chess_recorder.history import History
 from chess_recorder.openings import gambits
-from chess_recorder.overlay import arrow_mask
+from chess_recorder.overlay import Arrow, arrow_mask
 from chess_recorder.tracker import GameTracker
 from chess_recorder.vision import square_at
 
@@ -31,20 +31,21 @@ class Site:
             self.drawn, self.picture = key, draw(self.board, self.bottom, side=384)
         image = self.picture.copy()
         if self.arrow:
-            covered = arrow_mask(*self.arrow, self.takes)
-            image[covered] = (255, 140, 20)
+            image[self.covered] = (255, 140, 20)
         if self.popup:
             x, y, wide, high = (int(n * 48) for n in self.popup)
             image[y:y + high, x:x + wide] = (38, 36, 33)
         return image
 
-    def show_arrow(self, start, end, gambit, takes):
-        self.gambit, self.takes = gambit, takes
-        self.arrow = (start, end)
+    def show_arrow(self, best, gambit, second):
+        self.gambit, self.takes, self.second = gambit, best[2], second and second[:2]
+        self.arrow = best[:2]
         self.shown.append(self.arrow)
-        return arrow_mask(start, end, takes)
+        self.covered = arrow_mask([Arrow(start, end, takes=takes)
+                                   for start, end, takes in filter(None, (best, second))])
+        return self.covered
 
-    def hide_arrow(self, at_once=False):
+    def hide_arrow(self):
         self.arrow = None
 
     def show_bar(self, share, label, bottom):
@@ -56,8 +57,7 @@ class Site:
     def show_result(self, won, bottom):
         self.results.append((won, bottom))
 
-    def play(self, start, end, promotion, drag, seconds):
-        self.seconds = seconds
+    def play(self, start, end, promotion, drag):
         done = Future()
         done.set_result(None)
         self.played.append((start, end, promotion, drag))
@@ -444,17 +444,17 @@ def test_a_move_takes_as_long_as_the_speed_says(make, pace):
         while len(site.played) == count:
             clock.run(0.015)
         thinking = controller.engine.think_time
-        assert abs(clock.now - begin + site.seconds - pace) < 0.04
-        assert 0.04 <= thinking <= max(0.04, pace - site.seconds)
+        assert abs(clock.now - begin + MOUSE_TIME - pace) < 0.04
+        assert 0.04 <= thinking <= pace - MOUSE_TIME
         clock.run(1.2)
 
 
-def test_a_click_the_page_missed_is_repeated_more_slowly(make):
+def test_a_click_the_page_missed_is_repeated_as_a_drag(make):
     site = Site()
     site.ignore_clicks = 1
     controller, clock = make(site, auto_move=True, pace=0.3)
     clock.run(2.5)
-    assert [move[3] for move in site.played[:2]] == [False, True] and site.seconds >= 0.6
+    assert [move[3] for move in site.played[:2]] == [False, True]
     assert controller.tracker.moves_text() == "1. a3" and controller.options.auto_move
 
 
@@ -539,27 +539,98 @@ def test_starting_with_a_menu_over_the_board(make):
     assert controller.tracker.board.piece_map() == site.board.piece_map() and site.arrow
 
 
-def test_a_move_the_user_cut_short_is_played_once_the_mouse_is_free(make):
+def test_a_move_waits_until_the_button_is_up(make):
     site = Site()
     controller, clock = make(site, auto_move=True)
-    real, taken = site.play, []
+    controller.holding = lambda: True  # the user drags something
+    clock.run(8)
+    assert not site.played and controller.options.auto_move
+    real, tries = site.play, []
+
+    def play(*move):  # and pressed it again just before we began
+        tries.append(move)
+        return app_future(False) if len(tries) < 4 else real(*move)
+
+    controller.holding, controller.play = (lambda: False), play
+    clock.run(1)
+    assert [move[3] for move in site.played] == [False] and controller.options.auto_move
+    assert controller.tracker.moves_text() == "1. a3"
+
+
+def test_a_slow_computer_starts_its_moves_earlier(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=0.5)
+    clock.step = 0.015
+    real, late = site.play, []
 
     def play(*move):
-        done = app_future(False)
-        taken.append(move)
-        return done
+        """The clicks take 0.09 s longer than they should."""
+        real(*move)
+        done = clock.now + MOUSE_TIME + 0.09
+        late.append(done - WAY_BACK - controller._turn_since - 0.5)
+        return app_future(done)
 
     controller.play = play
-    clock.run(1.5)
-    assert taken and controller.options.auto_move
-    controller.busy = lambda: True
-    count = len(taken)
-    clock.run(8)  # however long the user keeps the mouse
-    assert len(taken) == count and controller.options.auto_move
-    controller.busy, controller.play = (lambda: False), real
+    for reply in ("a6", "b6", "c6", "d6", "e6", "f6"):
+        clock.run(1)
+        site.board.push_san(reply)
     clock.run(1)
-    assert [move[3] for move in site.played] == [True]  # drags: the piece may still be picked
-    assert controller.tracker.moves_text() == "1. a3"
+    assert len(late) == 7 and late[0] > 0.05
+    assert all(abs(seconds) < 0.02 for seconds in late[4:])
+    controller._behind = 0.0
+    controller._due, controller._playing = clock.now - 5, app_future(clock.now)
+    controller._finish_playing(clock.now)
+    assert controller._behind == 0  # five seconds is not the computer's fault
+
+
+def thinks(controller, **answers):
+    """The engine's answer can be changed from the test."""
+    state = {"best": "e2e4", "second": "d2d4", "final": True, **answers}
+
+    def look(board):
+        best, second = (chess.Move.from_uci(state[name]) for name in ("best", "second"))
+        return Analysis(best, 0.6, "0.3", state["final"], second) if best in board.legal_moves else None
+
+    controller.engine.look = look
+    return state
+
+
+def test_the_second_arrow_shows_only_when_wanted(make):
+    site = Site()
+    controller, clock = make(site)
+    thinks(controller)
+    clock.run(0.5)
+    assert site.arrow == ((4, 6), (4, 4)) and site.second is None and controller.engine.lines == 1
+    controller.options.second = True
+    controller.think_again(clock.now)
+    clock.run(0.5)
+    assert site.arrow == ((4, 6), (4, 4)) and site.second == ((3, 6), (3, 4))
+    assert controller.engine.lines == 2
+
+
+def test_the_second_arrow_does_not_jump_about(make):
+    site = Site()
+    controller, clock = make(site, second=True)
+    state = thinks(controller, final=False)
+    clock.run(0.5)
+    count = len(site.shown)
+    state["second"] = "c2c4"
+    clock.run(0.5)
+    assert len(site.shown) == count and site.second == ((3, 6), (3, 4))
+    state["final"] = True
+    clock.run(0.5)
+    assert site.second == ((2, 6), (2, 4)) and len(site.shown) == count + 1
+
+
+@pytest.mark.parametrize("played", ("e4", "d4", "Nf3", "a3"))
+def test_every_move_is_noticed_with_two_arrows(make, played):
+    site = Site()
+    controller, clock = make(site, second=True)
+    thinks(controller)
+    clock.run(1)
+    site.board.push_san(played)
+    clock.run(0.6)
+    assert controller.tracker.moves_text() == f"1. {played}" and site.arrow is None
 
 
 def app_future(value):

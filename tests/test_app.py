@@ -440,9 +440,6 @@ def test_a_pause_stops_the_move_that_is_about_to_be_played(window, monkeypatch):
     class Hands:
         played = []
 
-        def set_time(self, _seconds):
-            pass
-
         def play(self, *move):
             self.played.append(move)
 
@@ -467,24 +464,6 @@ def test_a_failed_picture_does_not_hide_the_window_for_good(window, monkeypatch)
     assert window.isVisible() and window.picked_by_hand
 
 
-def test_auto_play_waits_for_a_hand_on_the_mouse(window, monkeypatch):
-    at = [app.QPoint(10, 10)]
-    monkeypatch.setattr(app.QCursor, "pos", lambda: at[0])
-    monkeypatch.setattr(app, "button_down", lambda: False)
-    window._pointer = at[0]
-    window._feel_mouse(app.time.monotonic())
-    assert not window._hand_on_mouse()
-    at[0] = app.QPoint(60, 10)
-    window._feel_mouse(app.time.monotonic())
-    assert window._hand_on_mouse()
-    window._hand_moved -= app.HAND_STILL
-    assert not window._hand_on_mouse()
-    window._moving = app.Future()  # our own moves are not the user's
-    at[0] = app.QPoint(300, 300)
-    window._feel_mouse(app.time.monotonic())
-    assert not window._hand_on_mouse()
-
-
 def test_esc_switches_auto_play_off(window):
     window.auto.setChecked(True)
     assert window.options.auto_move and not window.auto_text.isHidden()
@@ -493,35 +472,26 @@ def test_esc_switches_auto_play_off(window):
     assert not window.auto.isChecked() and window.auto_text.isHidden()
 
 
-def test_a_hand_on_the_mouse_does_not_switch_auto_play_off(window):
+def test_auto_play_does_not_click_while_the_user_does(window, monkeypatch):
     class Hands:
-        def set_time(self, _seconds):
-            pass
+        played = []
 
-        def play(self, *_move):
-            raise app.MouseTaken()
+        def play(self, *move):
+            self.played.append(move)
 
     window.mouse = Hands()
     window.area, window.options.auto_move = app.QRectF(0, 0, 400, 400), True
+    monkeypatch.setattr(app, "button_down", lambda: True)
     assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is False
-    assert window.options.auto_move and window._hand_on_mouse()
+    monkeypatch.setattr(app, "button_down", lambda: False)
+    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) > 0  # when it was done
+    assert Hands.played == [((225, 325), (225, 225), None, False)] and window.options.auto_move
 
 
-def test_a_click_during_a_move_switches_auto_play_off(window):
-    class Hands:
-        def set_time(self, _seconds):
-            pass
-
-        def play(self, *_move):
-            raise app.MouseClicked()
-
-    window.mouse = Hands()
-    window.auto.setChecked(True)
-    window.area = app.QRectF(0, 0, 400, 400)
-    assert window._play_on_screen((4, 6), (4, 4), None, False).result(5) is False
-    window.area = None
-    window._tick()
-    assert not window.auto.isChecked()
+def test_the_second_arrow_is_a_setting_that_stays(window):
+    assert not window.options.second and not window.second.isChecked()
+    window.second.click()
+    assert window.options.second and app.store.load(app.SETTINGS)["second"] is True
 
 
 def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch, tmp_path):

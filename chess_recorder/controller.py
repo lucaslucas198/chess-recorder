@@ -4,7 +4,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Callable, Dict, List, Optional, Protocol, Tuple, Union
 
 import chess
 import cv2
@@ -19,10 +19,11 @@ from .tracker import START, GameTracker
 from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
-SETTLE = 0.2  # seconds for the arrow to fade out before reading again
-MOUSE_PART = 0.45  # of the time an automatic move takes, at most; before that the arrow shows
-LEAST_MOUSE = 0.1  # seconds; a page needs that long to notice two clicks
-QUICK = 1.0  # seconds a move; below that nothing waits for an animation
+SETTLE = 0.05  # seconds for the arrow to leave the screen before reading again
+MOUSE_TIME = 0.09  # seconds the pointer is away to play a move, if the computer is quick
+WAY_BACK = 0.04  # seconds from the piece landing until the pointer is back
+MOST_BEHIND = 0.1  # seconds it may start earlier to make up for a slow one
+QUICK = 1.0  # seconds a move; below that it looks more often
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # (half at a quick pace) once played, a move must appear on the board by then
 LOST_AFTER = 1.5
@@ -31,12 +32,14 @@ ONE_MOVE = 7  # squares a move can change, with castling, highlights and a check
 STILL_THAT_MOVE = 4.0  # seconds in which a covered board still belongs to the last move
 CLEAR_LEAN = 1.0  # rows; beyond this there is no doubt about who is at the bottom
 Cell = Tuple[int, int]
+Way = Tuple[Cell, Cell, bool]
 
 
 @dataclass
 class Options:
     auto_move: bool = False
     pace: float = 1.0  # seconds from their move to ours, everything included
+    second: bool = False  # also show the second-best move
 
     @property
     def quick(self) -> bool:
@@ -44,10 +47,10 @@ class Options:
 
 
 class View(Protocol):
-    # `gambit` arrows look different, and none covers a piece it takes. Returns the
-    # pixels the arrow covers.
-    def show_arrow(self, start: Cell, end: Cell, gambit: bool, takes: bool) -> np.ndarray: ...
-    def hide_arrow(self, at_once: bool = False) -> None: ...
+    # From where to where, and whether there is a piece to take. `gambit` arrows look different.
+    # Returns the pixels that are covered.
+    def show_arrow(self, best: Way, gambit: bool, second: Optional[Way]) -> np.ndarray: ...
+    def hide_arrow(self) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
     def show_result(self, won: Optional[bool], bottom: chess.Color) -> None: ...  # None: draw
@@ -58,7 +61,7 @@ class Controller:
         self,
         grab: Callable[[], np.ndarray],
         view: View,
-        play: Callable[[Cell, Cell, Optional[Cell], bool, float], "Future[Optional[bool]]"],
+        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[Union[float, bool, None]]"],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
@@ -66,15 +69,15 @@ class Controller:
         plan: Optional[Plan] = None,
         holding: Callable[[], bool] = lambda: False,
         history: Optional[History] = None,
-        busy: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
         self.plan = plan or Plan()
         self.history = history
         self.holding = holding  # is the mouse button down?
-        self.busy = busy or (lambda: self.holding())  # is a hand on the mouse?
-        self._playing: Optional["Future[Optional[bool]]"] = None
+        self._playing: Optional["Future[Union[float, bool, None]]"] = None
+        self._behind = 0.0  # seconds that moves lately came too late
+        self._due: Optional[float] = None  # when the move being played should be done
         self.opening = ""
         self.event = ""  # what happened last on the board
         self.ai = AiReader()
@@ -97,6 +100,8 @@ class Controller:
         self.view.hide_arrow()
         self.view.hide_bar()
         self._covered: Optional[np.ndarray] = None  # set while the arrow shows
+        self._covering: Optional[np.ndarray] = None  # the same without the arrow before it
+        self._replaced_at = 0.0
         self._previous: Optional[np.ndarray] = None
         self._still_since = 0.0
         self._read_frame: Optional[np.ndarray] = None
@@ -115,12 +120,12 @@ class Controller:
 
     def _forget_position(self) -> None:
         self.move: Optional[chess.Move] = None  # the move the arrow shows
+        self.second: Optional[chess.Move] = None  # and the other arrow
         self._watched = ""
         self._turn_since: Optional[float] = None  # when their move had landed
         self._played_at: Optional[float] = None
         self._attempts = 0
         self._checked = False
-        self._cut_short = False  # the user took the mouse in the middle of a move
 
     @property
     def lost(self) -> bool:
@@ -222,6 +227,8 @@ class Controller:
 
     def _watch_through_arrow(self, frame: np.ndarray, now: float) -> None:
         """Keep the arrow while a piece is picked up; go once a move is played."""
+        if now - self._replaced_at > 0.2:  # the arrow before this one has left the screen
+            self._covered = self._covering
         if not differs(frame, self._read_frame, self._covered):
             self._previous = None
             self._advise(now)
@@ -380,8 +387,9 @@ class Controller:
         if self._watched != board.fen():
             self._watched = board.fen()
             most = BEST_THINK_TIME if ours and self.engine.elo is None else THINK_TIME
+            self.engine.lines = 2 if ours and self.options.second else 1
             if ours and self.options.auto_move:  # what the mouse leaves of the time
-                left = self._turn_since + self.options.pace - self._mouse_time() - now
+                left = self._turn_since + self.options.pace - self._lead() - now
                 most = max(0.04, min(most, left - 0.03))
             self.engine.think_time = most
             self.engine.watch(board)
@@ -394,7 +402,10 @@ class Controller:
         if step:  # the gambit knows its move, no need to wait
             self._say(describe(board, step.move),
                       f"{step.gambit.name}, move {step.number} of {step.total}")
-            self._suggest(step.move, True, True, now)
+            others = [analysis.move, analysis.second] if analysis else []
+            self._suggest(step.move, True, True, now,
+                          next((move for move in others if move != step.move), None),
+                          bool(analysis and analysis.final))
             return
         if analysis is None:
             if self.engine.error:
@@ -418,9 +429,10 @@ class Controller:
         else:
             detail = verdict(share, analysis.label)
         self._say(describe(board, analysis.move), detail)
-        self._suggest(analysis.move, analysis.final, False, now)
+        self._suggest(analysis.move, analysis.final, False, now, analysis.second, analysis.final)
 
-    def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float) -> None:
+    def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float,
+                 second: Optional[chess.Move], settled: bool) -> None:
         if self._played_at is not None:
             if now - self._played_at < CONFIRM_WITHIN / (2 if self.options.quick else 1):
                 return
@@ -431,37 +443,44 @@ class Controller:
                 return
             if self._attempts >= 2:
                 self._stop_auto("The move did not go through")
-        if self._covered is None or move != self.move:
-            self._show_arrow(move, gambit, now)
-        if (self.options.auto_move and final and not self.busy()
-                and now >= self._turn_since + self.options.pace - self._mouse_time()):
+        second = second if self.options.second else None
+        # The second arrow may join later, but it doesn't jump about while the engine thinks.
+        if (self._covered is None or move != self.move
+                or second != self.second and (settled or self.second is None)):
+            self._show_arrow(move, second, gambit, now)
+        if (self.options.auto_move and final and not self.holding()
+                and now >= self._turn_since + self.options.pace - self._lead()):
             self._play(now)
-
-    def _mouse_time(self) -> float:
-        return max(LEAST_MOUSE, MOUSE_PART * self.options.pace)
 
     def _show_bar(self, white_share: float, label: str) -> float:
         share = white_share if self.bottom else 1 - white_share
         self.view.show_bar(share, label, self.bottom)
         return share
 
-    def _show_arrow(self, move: chess.Move, gambit: bool, now: float) -> None:
-        covered = self.view.show_arrow(
-            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom), gambit,
-            self.tracker.board.piece_at(move.to_square) is not None,
-        )
+    def _show_arrow(self, move: chess.Move, second: Optional[chess.Move], gambit: bool,
+                    now: float) -> None:
+        def way(move: chess.Move) -> Way:
+            return (cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom),
+                    self.tracker.board.piece_at(move.to_square) is not None)
+
+        self._covering = self.view.show_arrow(way(move), gambit, second and way(second))
         # The old arrow may still be on screen for a moment.
-        self._covered = covered if self._covered is None else covered | self._covered
-        self.move = move
+        self._covered = self._covering if self._covered is None else self._covering | self._covered
+        self._replaced_at = now
+        self.move, self.second = move, second
 
     def _hide_arrow(self, now: float) -> None:
         if self._covered is not None:
-            self.view.hide_arrow(self.options.quick)
+            self.view.hide_arrow()
             self._covered = None
             self._previous = None
-            self._quiet_until = now + (SETTLE / 4 if self.options.quick else SETTLE)
+            self._quiet_until = now + SETTLE
 
     # ------------------------------------------------------------ auto-move
+
+    def _lead(self) -> float:
+        """How long before the end of its time a move has to start."""
+        return MOUSE_TIME + self._behind
 
     def _play(self, now: float) -> None:
         move = self.move
@@ -474,14 +493,9 @@ class Controller:
             promotion = (end[0], end[1] + step * order.index(move.promotion))
         self._attempts += 1
         self._checked = False
-        # Click first; a site that only takes dragging gets that next. Dragging also
-        # works when the piece is still picked from a move the user cut short.
-        left = self._turn_since + self.options.pace - now
-        seconds = max(LEAST_MOUSE, self.options.pace * 0.3, min(self._mouse_time(), left))
-        if self._attempts > 1:
-            seconds = max(seconds, 0.6)  # it may have been too quick for the page
-        self._playing = self.play(start, end, promotion, self._attempts > 1 or self._cut_short,
-                                  seconds)
+        # Click first; a site that only takes dragging gets that next, and more slowly.
+        self._playing = self.play(start, end, promotion, self._attempts > 1)
+        self._due = None if promotion or self._attempts > 1 else self._turn_since + self.options.pace
 
     def _finish_playing(self, now: float) -> bool:
         """The mouse works in the background. True once it is done."""
@@ -489,12 +503,15 @@ class Controller:
             return False
         done, self._playing = self._playing, None
         error = done.exception()
-        self._cut_short = not error and done.result() is False
-        if self._cut_short:  # the user took the mouse, so this one doesn't count
+        if not error and done.result() is False:  # it never began, so this one doesn't count
             self._played_at = None
             self._attempts = max(0, self._attempts - 1)
             return True
         self._played_at = now
+        if not error and done.result() and self._due:  # it says when it was done
+            late = done.result() - WAY_BACK - self._due
+            if late < 2 * MOST_BEHIND:  # else it wasn't the computer that took so long
+                self._behind = min(MOST_BEHIND, max(0.0, self._behind + late / 2))
         if error:
             self._stop_auto(str(error))
         elif self.options.quick and self.move is not None:  # don't wait to see it on the board

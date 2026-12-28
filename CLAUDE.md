@@ -61,15 +61,18 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - The arrow never covers the piece that moves, and stops short of the one it takes (`takes`);
   onto an empty square it goes to the middle. A knight's goes two squares straight on and then
   turns 90 degrees. Keep it to a frame and an arrow in one flat colour: no glow, no outline, no
-  marks on the target. Whatever `paint_arrow` paints at any moment must lie inside `arrow_mask`.
+  marks on the target, no animation (the user found it slow). The frame is exactly the square,
+  with sharp corners. Whatever `paint_arrow` paints must lie inside `arrow_mask`.
+- `Options.second` adds a purple arrow for the next best move, under the main one. Only then does
+  the engine look for two lines, because that costs it a little strength.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The speed row only shows while auto-play is on.
   Panes and buttons are flat: one shade, no outlines, no gradients, no explaining lines.
 - `Options.pace` is the time from their move landing (`_turn_since`) to the end of our click, all
-  included. The mouse gets `MOUSE_PART` of it, the engine what is left, and the click starts so
-  that it ends on time. Whatever is added in between must fit in, not come on top. Below `QUICK`
-  the app looks more often and hides the arrow at once instead of fading it.
+  included. The mouse needs `MOUSE_TIME` of it, the engine gets what is left, and the click starts so
+  that it ends on time; `_behind` makes up for a computer that is slower at it. Whatever is added in
+  between must fit in, not come on top. Below `QUICK` the app looks more often.
 - Three strengths: Full is everything Stockfish has (`BEST_THINK_TIME`), Match them is `A_LITTLE`
   above the opponent's rating, Set Elo is the number itself.
 - Below full strength the engine's lines show the best move, not the one it picks;
@@ -96,8 +99,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   updater can't repair itself, so never publish when it fails.
 - An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
   they stay in this folder (`data/`, `games/`).
-- Auto-move starts off every time. The mouse belongs to the user: `Mouse._feel` looks for a hand,
-  a click or a stop at every step, a move that was cut short is played again (dragging) once the
-  hand has been still for `HAND_STILL`, and the pointer goes back to where it was. A hand on the
-  mouse must not flip the switch, or the click on its way there would switch it back on. Esc
-  (`Escape`) and a click during a move do switch it off.
+- Auto-move starts off every time. The user goes on using the mouse while it plays, so moving the
+  mouse must never stop, delay or spoil a move. `Mouse` jumps to the piece and its square, clicks,
+  and is back within a tenth of a second at the place where the hand has moved the pointer by then
+  (`_follow`). On a Mac every click event carries its own position. Only a button the user holds
+  down makes it wait. The switch and Esc (`Escape`) turn it off.

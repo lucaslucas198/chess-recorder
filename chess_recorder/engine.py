@@ -42,6 +42,7 @@ class Analysis(NamedTuple):
     white_share: float  # White's chance of winning, 0 to 1
     label: str  # short score for the bar, from the leader's side: "1.3" or "M3"
     final: bool
+    second: Optional[chess.Move] = None  # the next best, if two lines were asked for
 
 
 def level_for(elo: int) -> int:
@@ -84,6 +85,7 @@ class Engine:
         self.error = ""
         self.elo: Optional[int] = None  # None is full strength
         self.think_time = THINK_TIME
+        self.lines = 1  # 2 also looks for the second-best move
         self._wake = threading.Condition()
         self._wanted: Optional[chess.Board] = None
         self._running: Optional[chess.engine.SimpleAnalysisResult] = None
@@ -159,6 +161,7 @@ class Engine:
         if board.is_game_over():
             return
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
+        second: Optional[chess.Move] = None
         limited = elo is not None and elo >= OWN_WEAKEST
         level = level_for(elo) if limited else OWN_WEAKEST
         if "UCI_Elo" in process.options:
@@ -168,7 +171,7 @@ class Engine:
         deep = depth_needed(level) if limited else 0
         # The highest levels may take longer, or they would be weaker than their number.
         limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
-        with process.analysis(board, limit) as analysis:
+        with process.analysis(board, limit, multipv=self.lines) as analysis:
             with self._wake:
                 if self._wanted is not None or self._closed:
                     return
@@ -180,9 +183,14 @@ class Engine:
                     if info.get("pv") and "score" in info and not (
                         info.get("lowerbound") or info.get("upperbound")
                     ):
-                        latest = info
+                        if info.get("multipv", 1) == 1:
+                            if latest and latest["pv"][0] != info["pv"][0]:
+                                second = latest["pv"][0]  # until the new second line comes
+                            latest = info
+                        else:
+                            second = info["pv"][0]
                     if latest and time.monotonic() - started >= FIRST_ANSWER:
-                        self._answer = (fen, elo, _analysis(latest, final=False))
+                        self._answer = (fen, elo, _analysis(latest, False, second))
                     if elo and info.get("depth", 0) > deep and time.monotonic() - started >= enough:
                         analysis.stop()
                 if elo and not chosen:  # the lines show the best move, not the one it settles for
@@ -191,8 +199,10 @@ class Engine:
                 with self._wake:
                     self._running = None
         if latest and self._wanted is None:
-            found = _analysis(latest, final=True)
-            self._answer = (fen, elo, found._replace(move=chosen) if chosen else found)
+            found = _analysis(latest, True, second)
+            if chosen and chosen != found.move:  # then the best one is the other good move
+                found = found._replace(move=chosen, second=_elsewhere(found.move, chosen) if self.lines > 1 else None)
+            self._answer = (fen, elo, found)
 
 
 def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int) -> chess.Move:
@@ -208,16 +218,26 @@ def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int)
     return max((info for info in glance if info.get("pv")), key=worth)["pv"][0]
 
 
-def _analysis(info: chess.engine.InfoDict, final: bool) -> Analysis:
+def _elsewhere(second: Optional[chess.Move], best: chess.Move) -> Optional[chess.Move]:
+    """A pawn that becomes another piece would lie right under the first arrow."""
+    if second and (second.from_square, second.to_square) != (best.from_square, best.to_square):
+        return second
+    return None
+
+
+def _analysis(info: chess.engine.InfoDict, final: bool,
+              second: Optional[chess.Move] = None) -> Analysis:
+    best = info["pv"][0]
+    second = _elsewhere(second, best)
     score = info["score"].white()
     mate = score.mate()
     if mate is not None:
         white_wins = score > chess.engine.Cp(0)
-        return Analysis(info["pv"][0], float(white_wins), f"M{abs(mate)}", final)
+        return Analysis(best, float(white_wins), f"M{abs(mate)}", final, second)
     points = score.score()
     # The curve Lichess uses to turn a score into a chance of winning.
     share = 1 / (1 + math.exp(-0.00368208 * points))
-    return Analysis(info["pv"][0], share, f"{abs(points) / 100:.1f}", final)
+    return Analysis(best, share, f"{abs(points) / 100:.1f}", final, second)
 
 
 def verdict(share: float, label: str) -> str:
