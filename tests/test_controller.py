@@ -44,7 +44,7 @@ class Site:
         self.shown.append(self.arrow)
         return arrow_mask(start, end, takes)
 
-    def hide_arrow(self):
+    def hide_arrow(self, at_once=False):
         self.arrow = None
 
     def show_bar(self, share, label, bottom):
@@ -56,7 +56,8 @@ class Site:
     def show_result(self, won, bottom):
         self.results.append((won, bottom))
 
-    def play(self, start, end, promotion, drag):
+    def play(self, start, end, promotion, drag, seconds):
+        self.seconds = seconds
         done = Future()
         done.set_result(None)
         self.played.append((start, end, promotion, drag))
@@ -85,11 +86,11 @@ class FirstMoveEngine:
 
 class Clock:
     def __init__(self, controller):
-        self.now, self.controller = 100.0, controller
+        self.now, self.controller, self.step = 100.0, controller, 0.05
 
     def run(self, seconds):
-        for _ in range(round(seconds / 0.05)):
-            self.now += 0.05
+        for _ in range(round(seconds / self.step)):
+            self.now += self.step
             self.controller.tick(self.now)
 
 
@@ -430,17 +431,31 @@ def test_no_party_for_a_game_that_was_already_over(make):
     assert not site.results
 
 
-def test_a_quick_pace_plays_sooner(make):
-    waits = []
-    for pace in (0.3, 3.0):
-        site = Site()
-        controller, clock = make(site, auto_move=True, pace=pace)
-        begin = clock.now
-        while not site.played:
-            clock.run(0.05)
-        waits.append(clock.now - begin)
-        assert controller.engine.think_time == (0.15 if pace < 1 else 0.8)
-    assert waits[0] < 0.6 and waits[1] > 1.2
+@pytest.mark.parametrize("pace", (0.3, 0.5, 1.0, 3.0))
+def test_a_move_takes_as_long_as_the_speed_says(make, pace):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=pace)
+    clock.step = 0.015
+    clock.run(pace + 1)
+    assert len(site.played) == 1
+    for reply in ("a7a6", "b7b6", "c7c6"):  # from their move on the screen to the end of ours
+        site.board.push_uci(reply)
+        begin, count = clock.now, len(site.played)
+        while len(site.played) == count:
+            clock.run(0.015)
+        thinking = controller.engine.think_time
+        assert abs(clock.now - begin + site.seconds - pace) < 0.04
+        assert 0.04 <= thinking <= max(0.04, pace - site.seconds)
+        clock.run(1.2)
+
+
+def test_a_click_the_page_missed_is_repeated_more_slowly(make):
+    site = Site()
+    site.ignore_clicks = 1
+    controller, clock = make(site, auto_move=True, pace=0.3)
+    clock.run(2.5)
+    assert [move[3] for move in site.played[:2]] == [False, True] and site.seconds >= 0.6
+    assert controller.tracker.moves_text() == "1. a3" and controller.options.auto_move
 
 
 MATE_IN_ONE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"  # Ra8#
@@ -551,3 +566,21 @@ def app_future(value):
     done = Future()
     done.set_result(value)
     return done
+
+
+@pytest.mark.parametrize("pace", (0.3, 1.0))
+def test_auto_play_keeps_up_with_an_opponent_who_answers_at_once(make, pace):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=pace)
+    clock.step, played = 0.015, controller.play
+
+    def play(*move):
+        done = played(*move)
+        site.board.push(sorted(site.board.legal_moves, key=chess.Move.uci)[-1])  # a premove
+        return done
+
+    controller.play = play
+    clock.run(8)
+    assert controller.options.auto_move and len(site.played) >= 7 / (pace + 0.5)
+    moves = controller.tracker.board.move_stack
+    assert moves == site.board.move_stack[:len(moves)] and len(moves) >= 2 * len(site.played) - 2

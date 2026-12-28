@@ -66,8 +66,10 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The speed row only shows while auto-play is on.
   Panes and buttons are flat: one shade, no outlines, no gradients, no explaining lines.
-- `Options.pace` is a whole automatic move in seconds: arrow first, then the mouse.
-  At a quick pace the engine gets half of it to think.
+- `Options.pace` is the time from their move landing (`_turn_since`) to the end of our click, all
+  included. The mouse gets `MOUSE_PART` of it, the engine what is left, and the click starts so
+  that it ends on time. Whatever is added in between must fit in, not come on top. Below `QUICK`
+  the app looks more often and hides the arrow at once instead of fading it.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every

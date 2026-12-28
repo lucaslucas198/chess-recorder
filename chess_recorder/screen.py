@@ -185,7 +185,7 @@ class Mouse:
     It lets go as soon as the user touches the mouse.
     """
 
-    HOLD = 0.04  # seconds the button stays down; less can go unnoticed by a page
+    HOLD = 0.04  # seconds the button stays down, less when in a hurry
     STEP = 0.012
     HOME = 0.12  # seconds to go back to where the pointer was
 
@@ -216,7 +216,8 @@ class Mouse:
 
     def set_time(self, seconds: float) -> None:
         """How long a whole move should take."""
-        spare = max(0.05, seconds - 4 * self.HOLD)
+        self._hold = min(self.HOLD, seconds * 0.15)
+        spare = seconds - 4 * self._hold
         self._glide_time = spare * 0.36  # to travel to a square, twice
         self._pause = spare * 0.28  # between picking the piece and picking the square
 
@@ -234,11 +235,11 @@ class Mouse:
             self._glide(end, self._glide_time)
             self._click()
         if promotion:
-            self._rest(max(0.3, self._pause))  # the piece menu needs a moment to open
+            self._rest(max(0.2, self._pause))  # the piece menu needs a moment to open
             self._glide(promotion, self._glide_time)
             self._click()
         try:
-            self._glide(home, self.HOME)
+            self._glide(home, min(self.HOME, self._glide_time))
         except MouseClicked:
             raise
         except MouseTaken:
@@ -248,9 +249,9 @@ class Mouse:
         self._pressing = True
         self._mouse.press(self._button)
         try:
-            self._rest(self.HOLD)
+            self._rest(self._hold)
             self._glide(end, self._glide_time)
-            self._rest(self.HOLD)
+            self._rest(self._hold)
         except MouseTaken:
             self._put(start)  # never drop the piece just anywhere
             time.sleep(self.HOLD)
@@ -260,10 +261,10 @@ class Mouse:
             self._pressing = False
 
     def _click(self) -> None:
-        self._rest(self.HOLD)
+        self._rest(self._hold)
         self._arrived()
         self._mouse.press(self._button)
-        time.sleep(self.HOLD)
+        time.sleep(self._hold)
         self._mouse.release(self._button)
 
     def _put(self, place: Point) -> None:

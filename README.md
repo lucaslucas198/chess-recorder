@@ -74,9 +74,11 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 
 **Auto-play** makes the moves with your mouse and puts the pointer back after each one. Move
 the mouse and it lets go until your hand is still. To switch it off, press **Esc** or click the
-switch; a click in the middle of a move does it too. Set its
-**Speed** from 3 seconds a move down to 0.3: drag the slider, or type the number and
-press Return. Very fast settings leave Stockfish less time to think.
+switch; a click in the middle of a move does it too.
+
+**Speed** is the time from your opponent's move to yours, from 3 seconds down to 0.3: drag the
+slider, or type the number and press Return. Stockfish thinks inside that time, so very fast
+settings leave it less.
 
 **Strength** is full, matched to your opponent's rating on the screen, or an Elo
 you set from 400 to 3190, with the slider or by typing it. The number is on the scale of chess

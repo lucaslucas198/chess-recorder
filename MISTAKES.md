@@ -2,6 +2,9 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **Speed 0.3 took 0.8 seconds.** The setting covered only the arrow and the mouse; noticing the
+  move, waiting, fading and thinking came on top, and the test measured only our own part. Rule: a
+  number the user sets is measured from outside, in the real app, the way the user would time it.
 - **Auto-play could hardly be switched off.** It overwrote the user's hand 80 times a second, looked
   for it only between two glides, left the pointer on the board, and switched itself off when it did
   notice, so the user's click switched it on again. Rule: whatever takes over the mouse or keyboard
