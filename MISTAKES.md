@@ -2,6 +2,8 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **The first glass was almost black.** It looked right in a mock-up here, but Apple's glass darkens
+  on its own. Rule: judge looks that the system draws on pictures from a real Mac.
 - **The gambit window skipped the glass.** It had its own `showEvent` and never called the one it
   inherits. Rule: when a window overrides a Qt event, call `super()` first, and look at every
   window after changing what they share.

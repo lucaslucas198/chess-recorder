@@ -13,6 +13,7 @@ from .permissions import MAC
 
 FOLLOW = 2 | 16  # the glass grows with its window, in both directions
 BELOW = -1
+TINT = (18 / 255, 21 / 255, 28 / 255, 0.35)  # less, and grey text gets hard to read over a white page
 DARK = "NSAppearanceNameDarkAqua"  # our text is white, whatever the Mac's own look
 
 
@@ -46,21 +47,26 @@ class Pane(QWidget):
 
 def _put_behind(widget: QWidget) -> None:
     import objc
-    from AppKit import NSAppearance, NSColor, NSVisualEffectView
+    from AppKit import NSAppearance, NSColor, NSView, NSVisualEffectView
 
     window = objc.objc_object(c_void_p=int(widget.winId())).window()
     content = window.contentView()
     frame = content.superview()  # it holds the title bar too
     try:
         pane = objc.lookUpClass("NSGlassEffectView").alloc().initWithFrame_(frame.bounds())
+        pane.setStyle_(1)  # clear: the regular kind turns almost black under a dark window
     except objc.nosuchclass_error:
         pane = NSVisualEffectView.alloc().initWithFrame_(frame.bounds())
         pane.setMaterial_(13)  # the dark one of floating panels
         pane.setBlendingMode_(0)  # what is behind the window
         pane.setState_(1)  # also while another program is in front
-    pane.setAutoresizingMask_(FOLLOW)
+    veil = NSView.alloc().initWithFrame_(frame.bounds())  # also under the title bar
+    veil.setWantsLayer_(True)
+    veil.layer().setBackgroundColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*TINT).CGColor())
     window.setAppearance_(NSAppearance.appearanceNamed_(DARK))
     window.setTitlebarAppearsTransparent_(True)
     window.setOpaque_(False)
     window.setBackgroundColor_(NSColor.clearColor())
-    frame.addSubview_positioned_relativeTo_(pane, BELOW, content)
+    for view in (pane, veil):
+        view.setAutoresizingMask_(FOLLOW)
+        frame.addSubview_positioned_relativeTo_(view, BELOW, content)

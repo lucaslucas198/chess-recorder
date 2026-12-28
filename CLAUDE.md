@@ -70,8 +70,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every
   reading (`side_lean`), never remembered from an earlier game.
-- On a Mac the system draws the glass behind a `Pane`; the style sheet only tints it. Text must
-  stay readable over a white page.
+- On a Mac the system draws the glass behind a `Pane`; `glass.TINT` darkens it. Text must
+  stay readable over a white page (grey text at least 4.5 to 1).
 - Below 1320 Stockfish has no levels: `_easy_move` picks from a one-move look with random noise.
 - At rest nothing may be worked out again: `Controller._look` hands back the same picture while the
   screen has not changed, and `differs` is free for the same picture. Keep it that way.

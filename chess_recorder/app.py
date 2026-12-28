@@ -56,7 +56,7 @@ AUTO_OFF, AUTO_ON = "Plays the moves for you", "Move the mouse to take over"
 # Glass: see-through panes, brighter along the upper edge, where the light falls.
 STYLE = """
 #window { background: qlineargradient(x1:0, y1:0, x2:0.3, y2:1, stop:0 #2b3340, stop:0.5 #1e2128, stop:1 #1a1c21); }
-#window[glass="true"] { background: rgba(18, 21, 28, 0.62); }
+#window[glass="true"] { background: transparent; }
 QWidget { color: #f5f7f9; font-size: 14px; }
 #card, #row, QPlainTextEdit { border-radius: 18px; border: 1px solid
   qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.34), stop:0.4 rgba(255,255,255,0.09), stop:1 rgba(255,255,255,0.14));
