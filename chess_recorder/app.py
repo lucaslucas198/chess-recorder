@@ -51,58 +51,51 @@ MISSES = 3  # looks without a rating before asking for it
 MOST_OFFERED = 6  # gambits in the menu, the best for the user first
 FASTEST, SLOWEST = 0.3, 3.0  # seconds for one automatic move
 FULL, MATCH, FIXED = range(3)  # how strong the engine plays
-AUTO_OFF, AUTO_ON = "Plays the moves for you", "Move the mouse to take over"
 
-# Glass: see-through panes, brighter along the upper edge, where the light falls.
+# Flat and quiet: one shade for panes, no outlines, no shading. Greys are see-through for the glass.
 STYLE = """
-#window { background: qlineargradient(x1:0, y1:0, x2:0.3, y2:1, stop:0 #2b3340, stop:0.5 #1e2128, stop:1 #1a1c21); }
+#window { background: #1d1f23; }
 #window[glass="true"] { background: transparent; }
-QWidget { color: #f5f7f9; font-size: 14px; }
-#card, #row, QPlainTextEdit { border-radius: 18px; border: 1px solid
-  qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.34), stop:0.4 rgba(255,255,255,0.09), stop:1 rgba(255,255,255,0.14));
-  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.15), stop:1 rgba(255,255,255,0.06)); }
-#icon { background: #e4dfd2; border-radius: 13px; }
-#title { font-size: 22px; font-weight: 700; }
-#detail { color: rgba(255,255,255,0.68); }
-#hint { color: rgba(255,255,255,0.62); font-size: 12px; }
-#opening { color: #ffb65c; font-size: 13px; }
+QWidget { color: #f1f3f5; font-size: 13px; }
+#card { background: rgba(255,255,255,0.055); border-radius: 14px; }
+#icon { background: #e4dfd2; border-radius: 10px; }
+#title { font-size: 20px; font-weight: 700; }
+#detail { color: #aab2bb; }
+#hint { color: #aab2bb; font-size: 12px; }
+#opening { color: #f5a742; font-size: 12px; }
 #name { font-weight: 600; }
-#row { border-radius: 14px; }
-#row:hover { background: rgba(255,255,255,0.17); }
-#row[selected="true"] { border: 1px solid #4b97ff; }
+#row { background: rgba(255,255,255,0.055); border-radius: 12px; border: 1px solid transparent; }
+#row:hover { background: rgba(255,255,255,0.08); }
+#row[selected="true"] { border: 1px solid #2578ff; }
 #list { background: transparent; }
 QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: rgba(255,255,255,0.25); border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: #454b53; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QLineEdit { background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px;
-  padding: 8px 10px; }
-QSlider::groove:horizontal { height: 6px; background: rgba(255,255,255,0.18); border-radius: 3px; }
-QSlider::sub-page:horizontal { background: #3b88ff; border-radius: 3px; }
-QSlider::handle:horizontal { width: 24px; height: 16px; margin: -5px 0; border-radius: 8px; background: #ffffff; }
-QDoubleSpinBox { background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px;
-  padding: 4px 2px; selection-background-color: #2578ff; }
-QDoubleSpinBox:focus, QLineEdit:focus { border: 1px solid #4b97ff; }
-QPushButton { background: transparent; color: rgba(255,255,255,0.7); border: none; border-radius: 14px;
-  padding: 7px 10px; min-height: 17px; }
-QPushButton:hover { background: rgba(255,255,255,0.14); color: #ffffff; }
-QPushButton#soft, QPushButton#offer, QPushButton#main { border: 1px solid
-  qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.36), stop:0.5 rgba(255,255,255,0.08), stop:1 rgba(255,255,255,0.14)); }
-QPushButton#soft { color: #f5f7f9;
-  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.17), stop:1 rgba(255,255,255,0.08)); }
-QPushButton#soft:hover { background: rgba(255,255,255,0.22); }
-QPushButton:pressed, QPushButton#soft:pressed { background: rgba(255,255,255,0.07); }
-QPushButton#main { color: white; font-weight: 600;
-  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4b97ff, stop:1 #1668f0); }
-QPushButton#main:hover { background: #4b97ff; }
-QPushButton#main:disabled { background: transparent; border-color: transparent; color: #4cd07d; }
-QPushButton#offer { color: #ffd59a; font-weight: 600; background: rgba(255,160,50,0.24); }
-QPushButton#offer:hover { background: rgba(255,160,50,0.36); }
-QMenu { background: #2a2e36; border: 1px solid #4a505b; border-radius: 10px; padding: 6px; }
+QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px; }
+QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.14); border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #2578ff; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #ffffff; }
+QDoubleSpinBox { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 8px; padding: 4px 2px;
+  selection-background-color: #2578ff; }
+QDoubleSpinBox:focus { border: 1px solid #2578ff; }
+QLineEdit:focus { border: 1px solid #2578ff; }
+QPushButton { background: transparent; color: #aab2bb; border: none; border-radius: 8px;
+  padding: 7px 10px; }
+QPushButton:hover { background: rgba(255,255,255,0.08); color: #f1f3f5; }
+QPushButton:pressed { background: rgba(255,255,255,0.04); }
+QPushButton#main { background: #2578ff; color: white; font-weight: 600; }
+QPushButton#main:hover { background: #3d88ff; }
+QPushButton#main:disabled { background: transparent; color: #3fb950; }
+QPushButton#offer { background: #4a3517; color: #ffc97a; font-weight: 600; }
+QPushButton#offer:hover { background: #5c421d; }
+QMenu { background: #282b30; border: 1px solid #393e45; border-radius: 10px; padding: 6px; }
 QMenu::item { padding: 6px 14px 6px 10px; border-radius: 8px; }
-QMenu::item:selected { background: #454c58; }
-QPlainTextEdit { border-radius: 14px; padding: 6px 8px; }
-QToolTip { background: #2a2e36; color: #f5f7f9; border: 1px solid #4a505b; }
+QMenu::item:selected { background: #393e45; }
+QPushButton#soft { background: rgba(255,255,255,0.08); color: #f1f3f5; }
+QPushButton#soft:hover { background: rgba(255,255,255,0.13); }
+QPlainTextEdit { background: rgba(255,255,255,0.055); border: none; border-radius: 10px; padding: 6px 8px; }
+QToolTip { background: #282b30; color: #f1f3f5; border: 1px solid #393e45; }
 """
 
 
@@ -269,7 +262,7 @@ class Window(Pane):
         self.icon.setObjectName("icon")
         self.icon.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.icon.setFixedSize(52, 52)
-        self.title, self.detail = label("title", 28), label("detail", 20)
+        self.title, self.detail = label("title", 26), label("detail", 20)
         words = QVBoxLayout()
         words.setSpacing(2)
         words.addWidget(self.title)
@@ -284,7 +277,7 @@ class Window(Pane):
         self.fix.hide()
         card = QWidget()
         card.setObjectName("card")
-        card.setFixedWidth(296)
+        card.setFixedWidth(270)
         inside = QVBoxLayout(card)
         inside.setContentsMargins(14, 14, 14, 14)
         inside.setSpacing(10)
@@ -305,15 +298,9 @@ class Window(Pane):
         self.auto.toggled.connect(self._auto_toggled)
         auto_row = Row(self.auto.click)  # a click anywhere in the row will do
         auto_row.setToolTip(self.auto.toolTip())
-        auto_words = QVBoxLayout()
-        auto_words.setSpacing(1)
-        auto_words.addWidget(QLabel("Auto-play"))
-        self.auto_hint = QLabel(AUTO_OFF)
-        self.auto_hint.setObjectName("hint")
-        auto_words.addWidget(self.auto_hint)
         auto_line = QHBoxLayout(auto_row)
         auto_line.setContentsMargins(4, 0, 4, 0)
-        auto_line.addLayout(auto_words, 1)
+        auto_line.addWidget(QLabel("Auto-play"), 1)
         auto_line.addWidget(self.auto)
         self.level = Segments(("Full", "Match them", "Set Elo"))
         self.level.setToolTip("How strong the engine plays.\n"
@@ -321,7 +308,7 @@ class Window(Pane):
         self.level.set_now(self.strength)
         self.level.chosen.connect(self._strength_chosen)
         self.level_text = QLabel()
-        self.level_text.setObjectName("hint")
+        self.level_text.setObjectName("detail")
         level_row = QHBoxLayout()
         level_row.setContentsMargins(4, 0, 4, 0)
         level_row.addWidget(QLabel("Strength"), 1)
@@ -344,10 +331,10 @@ class Window(Pane):
         self.pace_row, self.elo_row = Fold(pace_row), Fold(self.level_dial)
         for dial in (self.level_dial, self.pace_dial):  # typing needs the front; then give it back
             dial.number.editingFinished.connect(self._step_back)
-        self.gambits = button("Gambits", self._open_gambits, "soft", opens=True)
-        self.pause = button("Pause", self._toggle, "soft")
-        self.select = button("Select the board by hand", self._pick, "soft", opens=True)
-        self.more = button("More", self._toggle_more, "soft")
+        self.gambits = button("Gambits", self._open_gambits, opens=True)
+        self.pause = button("Pause", self._toggle)
+        self.select = button("Select the board by hand", self._pick, opens=True)
+        self.more = button("More", self._toggle_more)
 
         # Under More: the recorded game, and two corrections.
         self.moves = QPlainTextEdit()
@@ -364,21 +351,21 @@ class Window(Pane):
         self.score.setToolTip("A game that stops before the end counts as won or lost\n"
                               "when one side was clearly winning.")
         below.addWidget(self.score)
-        self.copy = button("Copy game", self._copy, "soft")
-        below.addLayout(row(self.copy, button("Saved games", self._open_games, "soft", opens=True)))
+        self.copy = button("Copy game", self._copy)
+        below.addLayout(row(self.copy, button("Saved games", self._open_games, opens=True)))
         wrong = QLabel("Did I get something wrong?")
         wrong.setObjectName("hint")
         wrong.setContentsMargins(0, 6, 0, 0)
         below.addWidget(wrong)
-        self.side = button("", self._wrong_side, "soft")  # they say what is right instead
-        self.turn = button("", self._wrong_turn, "soft")
+        self.side = button("", self._wrong_side)  # they say what is right instead
+        self.turn = button("", self._wrong_turn)
         below.addLayout(row(self.side, self.turn))
         below.addWidget(self.select)
         self.extras = Fold(extras)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 10)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
         layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
         layout.addWidget(card)
         layout.addWidget(auto_row)
@@ -444,7 +431,7 @@ class Window(Pane):
         self._apply_strength()
 
     def _apply_strength(self) -> None:
-        elo, text = None, "Full power"
+        elo, text = None, ""
         if self.strength == FIXED:
             elo, text = self.elo, ""
         elif self.strength == MATCH and self.opponent is None:
@@ -782,7 +769,6 @@ class Window(Pane):
             return
         self.options.auto_move = on
         self.pace_row.open(on)
-        self.auto_hint.setText(AUTO_ON if on else AUTO_OFF)
         if on:
             self.controller.auto_problem = ""
             self._step_back()

@@ -118,6 +118,8 @@ jobs:
         with: {python-version: "3.13", cache: pip}
       - run: pip install -q -r requirements.txt
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: python try/glass.py out-glass
+        timeout-minutes: 3
       - if: always()
         run: |
           pip install -q pytest; mkdir -p out-glass
