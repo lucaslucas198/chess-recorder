@@ -231,6 +231,12 @@ class Fold(QWidget):
         self.setFixedHeight(self.sizeHint().height() if self.is_open else 0)
         self.setVisible(self.is_open)
 
+    def fit(self) -> None:
+        """What is inside has grown or shrunk."""
+        self._inside.layout().activate()
+        self._motion.stop()
+        self._rest()
+
     def open(self, on: bool) -> None:
         if on == self.is_open:
             return

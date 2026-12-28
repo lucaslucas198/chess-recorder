@@ -415,6 +415,7 @@ class Window(Pane):
         if text != self.update_button.text():
             self.update_button.setText(text)
             self.update_button.setVisible(bool(text))
+            self.extras.fit()
 
     def _update_now(self) -> None:
         self.updates.open_again()

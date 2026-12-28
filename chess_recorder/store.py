@@ -34,5 +34,10 @@ def load(path: Path) -> dict:
 
 
 def update(path: Path, **values) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**load(path), **values}), encoding="utf-8")
+    fresh = path.with_name(path.name + ".new")
+    try:  # beside the old one first, so that a crash never leaves half a file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fresh.write_text(json.dumps({**load(path), **values}), encoding="utf-8")
+        os.replace(fresh, path)
+    except OSError:  # a full disk must not keep the app from working, or from closing
+        pass

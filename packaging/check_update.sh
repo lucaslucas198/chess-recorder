@@ -27,7 +27,8 @@ pkill -x "Chess Recorder" && sleep 2 || true
 open --stderr "$work/said" --env "CHESS_RECORDER_LATEST=file://$work/latest" "$app"
 for _ in $(seq 60); do [ -f "$home/update/version" ] && break; sleep 1; done
 ls -lR "$home/update" || true; pgrep -lx "Chess Recorder" || true; cat "$work/said" || true; sleep 3
-osascript -e 'tell application id "io.github.lucaslucas198.chess-recorder" to quit'
+# Qt answers "canceled" to the Mac and then closes by itself, so only what happens counts.
+osascript -e 'tell application id "io.github.lucaslucas198.chess-recorder" to quit' || true
 for _ in $(seq 10); do pgrep -x "Chess Recorder" >/dev/null || break; sleep 1; done
 if pgrep -x "Chess Recorder"; then echo "It didn't close:"; sample "Chess Recorder" 1 | head -80 || true; cat "$work/said"; exit 1; fi
 for _ in $(seq 90); do [ "$(version 2>/dev/null)" = 99.0 ] && break; sleep 1; done

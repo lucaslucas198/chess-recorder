@@ -567,3 +567,16 @@ def test_the_switch_stays_where_it_is_during_a_game(window):
     window._say("Pawn takes e8, queen", "Rd1 went wrong before", "P")
     seen.append(place())
     assert len(set(seen)) == 1, seen
+
+
+def test_the_update_button_is_not_cut_off_while_more_is_open(window):
+    window.show()
+    window._toggle_more()
+    window.extras.fit()  # as after the animation
+    before = window.extras.height()
+    window.updates.ready = "9.9"
+    window._offer_update()
+    app.QApplication.processEvents()
+    button = window.update_button
+    assert window.extras.height() > before
+    assert button.mapTo(window.extras, app.QPoint(0, button.height())).y() <= window.extras.height()

@@ -159,6 +159,7 @@ def test_it_gives_up_after_two_tries(github, closing):
 
 def test_only_one_helper_waits(monkeypatch):
     started = []
+    monkeypatch.setenv("_PYI_ARCHIVE_FILE", "/old")
     monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
     update = updates.Updates()
     update._wait_for_the_end()
@@ -166,3 +167,4 @@ def test_only_one_helper_waits(monkeypatch):
     (command, options), = started
     assert command[4] == str(os.getpid()) and command[6].endswith("Resources/install.sh")
     assert options["start_new_session"] and options["env"]["CHESS_RECORDER_URL"].startswith("file://")
+    assert "_PYI_ARCHIVE_FILE" not in options["env"]

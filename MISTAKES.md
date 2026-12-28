@@ -2,6 +2,11 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **A check stopped at an answer instead of looking at the result.** Asked to quit, a Qt app tells the
+  Mac "canceled" and closes a moment later; the script took that for a failure. Rule: a check looks at
+  what happened (is it closed, is the new version there), not at what a command says about it.
+- **"Restart to update" was cut off when More was already open.** Rule: whatever appears inside a
+  `Fold` calls its `fit()`, and every state of the window is looked at in a picture before a release.
 - **The update was downloaded but never put in place.** That step ran inside the app while it closed,
   and on a real Mac it never came to it. Rule: work that must happen after the app is gone belongs in
   a helper beside it, which also covers a crash or a forced quit.

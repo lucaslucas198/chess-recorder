@@ -128,7 +128,9 @@ class Engine:
                         break
                     board, self._wanted = self._wanted, None
                 self._analyse(process, board)
-            except (chess.engine.EngineError, OSError) as error:
+            except Exception as error:  # whatever it is: without this thread there are no moves
+                if process:
+                    process.close()
                 self.error = str(error) or type(error).__name__
                 process = None
                 with self._wake:  # try again when there is a new position
@@ -139,7 +141,7 @@ class Engine:
         if process:
             try:
                 process.quit()
-            except (chess.engine.EngineError, TimeoutError):
+            except Exception:
                 process.close()
 
     def _launch(self) -> chess.engine.SimpleEngine:

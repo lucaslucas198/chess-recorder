@@ -1,3 +1,5 @@
+import time
+
 import chess
 import pytest
 from chess.engine import Cp, Mate, PovScore
@@ -99,3 +101,35 @@ def test_real_engine_below_its_own_levels():
         assert wins[1300] > 55 and wins[400] < wins[1300]  # takes the queen, most of the time
     finally:
         process.quit()
+
+
+def test_an_unexpected_error_does_not_end_the_thinking(monkeypatch):
+    from chess_recorder import engine as module
+
+    class Program:
+        options = {}
+        close = quit = lambda self: None
+
+    boards = []
+
+    def analyse(self, process, board):
+        boards.append(board)
+        if len(boards) == 1:
+            raise ValueError("odd answer")
+
+    monkeypatch.setattr(module.Engine, "_launch", lambda self: Program())
+    monkeypatch.setattr(module.Engine, "_analyse", analyse)
+    engine = module.Engine("nothing")
+
+    def wait_for(done):
+        end = time.monotonic() + 3
+        while not done() and time.monotonic() < end:
+            time.sleep(0.01)
+        return done()
+
+    engine.watch(chess.Board())
+    assert wait_for(lambda: engine.error == "odd answer")
+    engine.watch(chess.Board())
+    assert wait_for(lambda: len(boards) == 2) and not engine.error
+    engine.close()
+    assert not engine._thread.is_alive()

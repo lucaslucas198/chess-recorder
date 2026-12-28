@@ -135,7 +135,9 @@ class Updates:
              str(contents / "Resources" / "install.sh"), str(contents.parent)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, cwd="/",
-            env={**os.environ, "CHESS_RECORDER_URL": self.folder.as_uri()})
+            # The new version must not take the inner values of this one for its own.
+            env={**{name: value for name, value in os.environ.items() if not name.startswith("_PYI")},
+                 "CHESS_RECORDER_URL": self.folder.as_uri()})
 
     def open_again(self) -> None:
         """The app closes to be updated, and should come back."""
