@@ -120,5 +120,7 @@ jobs:
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
       - run: python try/range.py out-glass
         timeout-minutes: 3
+      - run: bash try/doc.sh
+        timeout-minutes: 3
       - uses: actions/upload-artifact@v4
         with: {name: "glass-${{ matrix.runner }}", path: out-glass}

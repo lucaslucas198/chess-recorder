@@ -9,6 +9,8 @@ BLACK = "black" in sys.argv
 LOSE = "lose" in sys.argv
 if LOSE: REPLY = {"f3": "e5", "g4": "Qh4#"}
 if BLACK: due = time.time() + 9
+if "doc" in sys.argv:
+    for _m in "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7".split(): B.push_san(_m)
 def log(*a): print(f"{time.time():.2f} SITE", *a, flush=True)
 
 PAGE = """<!doctype html><title>Chess</title><style>
