@@ -12,6 +12,7 @@
 - **Learns from your games**: how each gambit goes for you, and the moves that cost you before
 - **Auto-play** that clicks the piece, then the square, as fast as you like
 - **Confetti** when you win, and a king that falls over when you lose
+- **An icon that plays along**: in the Dock or taskbar it shows the piece to move and where to
 - **Win bar** beside the board, and every game saved as PGN
 
 ## Install on a Mac
@@ -100,6 +101,12 @@ Engine help in games against other people breaks the rules of
 [Chess.com](https://www.chess.com/legal/fair-play) and
 [Lichess](https://lichess.org/terms-of-service). Use it against bots, to
 practice, or to look at your own games.
+
+The app's icon plays along in the Dock or taskbar: the piece to move and where to
+(orange for a gambit), a gold king when you win, a fallen one when you lose. The knight
+in the Mac's menu bar has Auto-play, Pause and Quit close at hand.
+
+<img src="docs/icons.png" width="520" alt="The icon showing a move, a gambit, a win and a loss">
 
 ## If something is off
 

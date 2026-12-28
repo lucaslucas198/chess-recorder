@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .logo import corner_marks
 from .overlay import BLUE, _part
 
 CARD = QSize(420, 500)
@@ -217,7 +218,7 @@ class Menu(QWidget):
         painter.restore()
 
     def _hero(self, painter: QPainter, seconds: float, come: float) -> None:
-        middle = QPointF(CARD.width() / 2, 150)
+        middle = QPointF(CARD.width() / 2, 142)
         breath = math.sin(seconds * 2.1)
         glow = QRadialGradient(middle, 135)
         glow.setColorAt(0, _clear(BLUE, 0.42 + 0.07 * breath))
@@ -225,15 +226,25 @@ class Menu(QWidget):
         glow.setColorAt(1, _clear(BLUE, 0))
         painter.fillRect(QRectF(middle.x() - 135, middle.y() - 135, 270, 270), glow)
         landed = _spring(min(1.0, max(0.0, (come - 0.1) / 0.6)))
-        size = 158 * (0.55 + 0.45 * landed)
+        size = 146 * (0.55 + 0.45 * landed)
         lift = -60 * (1 - landed) - 5 * breath * _part(come, 0.6, 1)
         shade = QRadialGradient(QPointF(0, 0), 1)
         shade.setColorAt(0, QColor(0, 0, 0, 120))
         shade.setColorAt(1, QColor(0, 0, 0, 0))
         painter.save()  # its shadow stays on the ground
-        painter.translate(middle.x(), middle.y() + 74)
+        painter.translate(middle.x(), middle.y() + 66)
         painter.scale(62 + 0.3 * lift, 9)
         painter.fillRect(QRectF(-1, -1, 2, 2), shade)
+        painter.restore()
+        found = _spring(min(1.0, max(0.0, (come - 0.35) / 0.55)))  # they close in on it
+        reach = 92 + 46 * (1 - found) + 2.5 * breath * _part(come, 0.8, 1)
+        painter.save()
+        painter.setOpacity(painter.opacity() * _part(come, 0.35, 0.65))
+        painter.setPen(QPen(BLUE.lighter(125), 9, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(corner_marks(QRectF(middle.x() - reach, middle.y() - reach,
+                                             2 * reach, 2 * reach), 24, 17))
         painter.restore()
         painter.save()
         painter.setOpacity(painter.opacity() * _part(come, 0.1, 0.35))

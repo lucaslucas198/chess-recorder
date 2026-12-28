@@ -1,42 +1,20 @@
-"""Draws packaging/icon.png: a white knight with the app's arrow."""
+"""Draws packaging/icon.png, the icon of the Mac app, from chess_recorder/logo.py."""
 import os
+import sys
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import chess
-import chess.svg
-from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
+
+from chess_recorder.logo import paint_logo
 
 app = QGuiApplication([])
 image = QImage(1024, 1024, QImage.Format.Format_ARGB32)
 image.fill(0)
-p = QPainter(image)
-p.setRenderHint(QPainter.RenderHint.Antialiasing)
-tile = QPainterPath()
-tile.addRoundedRect(QRectF(100, 100, 824, 824), 185, 185)
-shade = QLinearGradient(0, 100, 0, 924)
-shade.setColorAt(0, QColor("#7fa35f"))
-shade.setColorAt(1, QColor("#5d7d43"))
-p.setClipPath(tile)
-p.fillRect(0, 0, 1024, 1024, shade)
-p.fillRect(QRectF(512, 100, 412, 412), QColor("#ebecd0"))
-p.fillRect(QRectF(100, 512, 412, 412), QColor("#ebecd0"))
-knight = chess.svg.piece(chess.Piece.from_symbol("N"))
-QSvgRenderer(QByteArray(knight.encode())).render(p, QRectF(130, 300, 610, 610))
-blue = QColor(37, 120, 255)
-head = QPainterPath(QPointF(836, 188))
-head.lineTo(818, 366)
-head.lineTo(658, 206)
-head.closeSubpath()
-for color, extra in ((QColor("white"), 30), (blue, 0)):  # the white edge first, all of it
-    p.setPen(QPen(color, 70 + extra, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(596, 428), QPointF(760, 264))
-    p.setPen(QPen(color, 24 + extra, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                  Qt.PenJoinStyle.RoundJoin))
-    p.setBrush(color)
-    p.drawPath(head)
-p.end()
+painter = QPainter(image)
+paint_logo(painter, QRectF(0, 0, 1024, 1024), margin=0.098)
+painter.end()
 image.save(str(Path(__file__).with_name("icon.png")))

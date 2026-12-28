@@ -20,6 +20,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/history.py`: learns from the recorded games (`games/*.pgn` with scores)
 - `chess_recorder/store.py`: where files are kept, settings; `selftest.py`: `--self-test`
 - `chess_recorder/menu.py`: the animated menu with Start, which shrinks into the main window
+- `chess_recorder/logo.py`: the logo, and the icons in the Dock, taskbar and menu bar (they show the move)
 - `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
 - `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
 - `training/`: how the `.onnx` files and `openings.json` were made (not used by the app)
