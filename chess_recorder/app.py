@@ -630,7 +630,7 @@ class Window(Pane):
         self.activateWindow()
 
     def _show_face(self, now: float) -> None:
-        """The icon in the Dock or taskbar shows the move, and how the game ended."""
+        """The icon in the Dock or taskbar shows the piece to move, and how the game ended."""
         c, arrow = self.controller, self.view.arrow.current
         board, face = c.tracker.board, ()
         if self.paused or self.area is None and not c.result:
@@ -638,8 +638,7 @@ class Window(Pane):
         elif c.result:
             face = "result", board.outcome().winner if board.outcome() else None, c.bottom
         elif arrow and c.move and board.piece_at(c.move.from_square):
-            face = ("move", board.piece_at(c.move.from_square),
-                    chess.square_name(c.move.to_square), arrow.colour == GOLD)
+            face = "move", board.piece_at(c.move.from_square), arrow.colour == GOLD
         elif board.turn == c.bottom and self._face[:1] == ("move",):
             return  # the next arrow is on its way
         if face == self._face or now - self._last_face < FACE_EVERY:

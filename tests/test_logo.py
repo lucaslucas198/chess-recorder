@@ -23,10 +23,9 @@ def test_the_logo_is_there_at_every_size_with_clear_corners():
         assert image.pixelColor(size // 2, size // 2).alpha() == 255
 
 
-def test_every_move_has_its_own_icon():
+def test_every_piece_and_result_has_its_own_icon():
     knight, rook = chess.Piece.from_symbol("N"), chess.Piece.from_symbol("r")
-    icons = [logo.move_icon(knight, "f3", False), logo.move_icon(knight, "c3", False),
-             logo.move_icon(knight, "f3", True), logo.move_icon(rook, "f3", False),
+    icons = [logo.move_icon(knight, True), logo.move_icon(rook, False),
              logo.result_icon(True, chess.WHITE), logo.result_icon(False, chess.WHITE),
              logo.result_icon(None, chess.WHITE), logo.app_icon()]
     images = [picture(icon) for icon in icons]
@@ -34,11 +33,9 @@ def test_every_move_has_its_own_icon():
         assert all(one != other for other in images[i + 1:])
 
 
-def test_small_icons_leave_out_what_nobody_could_read():
-    queen = chess.Piece.from_symbol("q")
-    here, there = logo.move_icon(queen, "h4", False), logo.move_icon(queen, "a5", False)
-    assert picture(here, 24) == picture(there, 24)
-    assert picture(here, 32) != picture(there, 32)
+def test_a_knight_move_shows_the_plain_logo():
+    knight = logo.move_icon(chess.Piece.from_symbol("N"), False)
+    assert picture(knight) == picture(logo.app_icon())  # no letters on it
 
 
 def test_the_mac_menu_bar_gets_a_plain_shape(monkeypatch):
@@ -67,7 +64,7 @@ def test_the_icon_follows_the_game(window, run, faces):  # noqa: F811
     c.move = chess.Move.from_uci("g1f3")
     window.view.show_arrow((6, 7), (5, 5), False, takes=False)
     run(0.5)
-    assert faces == [(chess.Piece.from_symbol("N"), "f3", False)]
+    assert faces == [(chess.Piece.from_symbol("N"), False)]
     window.view.hide_arrow()
     run(0.5)
     assert len(faces) == 1  # still thinking about the same turn

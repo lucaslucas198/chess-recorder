@@ -105,11 +105,11 @@ Engine help in games against other people breaks the rules of
 [Lichess](https://lichess.org/terms-of-service). Use it against bots, to
 practice, or to look at your own games.
 
-The app's icon plays along in the Dock or taskbar: the piece to move and where to
+The app's icon plays along in the Dock or taskbar: the piece to move
 (orange for a gambit), a gold king when you win, a fallen one when you lose. The knight
 in the Mac's menu bar has Auto-play, Pause and Quit close at hand.
 
-<img src="docs/icons.png" width="520" alt="The icon showing a move, a gambit, a win and a loss">
+<img src="docs/icons.png" width="520" alt="The icon showing the piece to move, a gambit, a win and a loss">
 
 ## If something is off
 
