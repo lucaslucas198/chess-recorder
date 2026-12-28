@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs or updates Chess Recorder on a Mac: downloads the app, puts it in
 # Applications, removes any other copy of the app and opens it. Saved games and
-# settings stay.
+# settings stay. The app runs this file itself when it updates.
 set -euo pipefail
 
 # So that an old one can't be opened by mistake. Only apps with our own identifier go.
@@ -18,6 +18,37 @@ remove_other_copies() {
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$other/Contents/Info.plist" 2>/dev/null)" = "$id" ] || continue
     if rm -rf "$other"; then echo "Removed another copy: $other"; else echo "Couldn't remove $other"; fi
   done
+}
+
+# A Mac gives its permissions to a signature. The download has none that lasts, because
+# that costs money at Apple, so every update would have to ask for them again. This signs
+# the app with a key made on this Mac, which never leaves it and is used for nothing else.
+sign_here() {
+  local home="$HOME/Library/Application Support/Chess Recorder/signing" word name keys
+  keys="$home/keys.keychain-db"
+  if [ ! -s "$home/done" ]; then
+    rm -rf "$home"; mkdir -p "$home"; chmod 700 "$home"
+    word=$(uuidgen); (umask 077; echo "$word" > "$home/word")
+    printf '%s\n' '[req]' 'distinguished_name=who' 'x509_extensions=use' 'prompt=no' '[who]' \
+      'CN=Chess Recorder on this Mac' '[use]' 'basicConstraints=critical,CA:false' \
+      'keyUsage=critical,digitalSignature' 'extendedKeyUsage=critical,codeSigning' > "$home/plan"
+    (umask 077; /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -config "$home/plan" \
+      -keyout "$home/key.pem" -out "$home/name.pem" &&
+      /usr/bin/openssl pkcs12 -export -inkey "$home/key.pem" -in "$home/name.pem" \
+        -out "$home/both.p12" -passout "pass:$word") || return 1
+    security create-keychain -p "$word" "$keys" &&
+      security set-keychain-settings "$keys" &&
+      security unlock-keychain -p "$word" "$keys" &&
+      security import "$home/both.p12" -k "$keys" -P "$word" -T /usr/bin/codesign &&
+      security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$word" "$keys" || return 1
+    rm -f "$home/key.pem" "$home/both.p12" "$home/plan"
+    echo yes > "$home/done"
+  fi
+  word=$(cat "$home/word")
+  name=$(/usr/bin/openssl x509 -in "$home/name.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+  security unlock-keychain -p "$word" "$keys" &&
+    codesign --force --timestamp=none --keychain "$keys" --sign "$name" "$1" &&
+    codesign --verify --strict "$1"
 }
 
 main() {
@@ -40,10 +71,22 @@ main() {
   folder=/Applications
   [ -w "$folder" ] || { folder="$HOME/Applications"; mkdir -p "$folder"; }
   app="$folder/Chess Recorder.app"
+  # Everything that can fail happens beside the old one, which stays until the new one is ready.
+  new="$folder/.Chess Recorder.new"
+  rm -rf "$new"
+  ditto "$work/disk/Chess Recorder.app" "$new/Chess Recorder.app"
+  if ! sign_here "$new/Chess Recorder.app" >/dev/null 2>"$work/why"; then
+    echo "Your Mac will ask for the permissions again after each update. ($(tail -n 1 "$work/why"))"
+    rm -rf "$new"  # a half-made signature would keep it from opening
+    ditto "$work/disk/Chess Recorder.app" "$new/Chess Recorder.app"
+  fi
+  codesign --verify --deep --strict "$new/Chess Recorder.app"
   pkill -x "Chess Recorder" && sleep 1 || true
   rm -rf "$app"
-  ditto "$work/disk/Chess Recorder.app" "$app"
+  mv "$new/Chess Recorder.app" "$app"
+  rm -rf "$new"
   remove_other_copies "$app" || true  # the new one is in place, whatever happens here
+  if [ "${CHESS_RECORDER_OPEN:-yes}" = no ]; then echo "Installed in $folder."; return; fi
   echo "Installed in $folder. Opening it…"
   open "$app"
 }

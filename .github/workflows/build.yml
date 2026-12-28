@@ -56,6 +56,8 @@ jobs:
           pkill -x "Chess Recorder"
           codesign --verify --deep --strict "/Applications/Chess Recorder.app"
           "/Applications/Chess Recorder.app/Contents/MacOS/Chess Recorder" --self-test
+      - name: Let it update itself
+        run: bash packaging/check_update.sh "Chess-Recorder-${{ matrix.kind }}.dmg"
       - uses: actions/upload-artifact@v4
         with: {name: "${{ matrix.kind }}", path: "*.dmg"}
 

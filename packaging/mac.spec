@@ -10,7 +10,8 @@ a = Analysis(
     pathex=[str(root)],
     datas=[(str(p), "chess_recorder") for p in (root / "chess_recorder").iterdir()
            if p.suffix in (".onnx", ".json")]
-    + [(str(root / "LICENSE"), "licenses"), (str(root / "packaging" / "THIRD-PARTY.md"), "licenses")],
+    + [(str(root / "LICENSE"), "licenses"), (str(root / "packaging" / "THIRD-PARTY.md"), "licenses"),
+       (str(root / "install.sh"), ".")],
     hiddenimports=["pynput.mouse._darwin", "pynput.keyboard._darwin", "mss.darwin"],
     excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"],
 )

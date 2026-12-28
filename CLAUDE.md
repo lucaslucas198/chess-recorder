@@ -84,8 +84,14 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
 - To publish a new download, raise `__version__` in `chess_recorder/__init__.py` and push to
   `main`. GitHub tests on a Mac, builds both `.dmg` files and makes the release.
-- The Mac app has no paid Apple signature, so macOS forgets its permissions on every update.
-  `forget_old_version` clears the dead entries so that it asks again.
+- The Mac app has no paid Apple signature, and macOS ties its permissions to the signature.
+  `install.sh` therefore signs the app with a key it makes on that Mac (`sign_here`), so that they
+  last. Someone who drags the app out of the `.dmg` has no such key until the first update;
+  `forget_old_version` then clears the dead entries so that macOS asks again.
+- `updates.py` asks GitHub for a newer release, checks the download's sha256 and lets the
+  `install.sh` inside the app put it in place when the app closes. There is only this one way to
+  install. `packaging/check_update.sh` tries the whole thing on a Mac before every release: a broken
+  updater can't repair itself, so never publish when it fails.
 - An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
   they stay in this folder (`data/`, `games/`).
 - Auto-move starts off every time. The mouse belongs to the user: `Mouse._feel` looks for a hand,

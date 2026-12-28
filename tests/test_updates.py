@@ -1,0 +1,102 @@
+"""The app finds a newer version, checks what it downloaded and hands it to install.sh."""
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from chess_recorder import store, updates
+
+
+@pytest.fixture
+def github(tmp_path, monkeypatch):
+    """A pretend GitHub in a folder."""
+    site = tmp_path / "github"
+    site.mkdir()
+
+    def curl(*options, timeout):
+        source = Path(options[-1].replace("file://", ""))
+        if not source.exists():
+            return None
+        if options[0] == "-o":
+            github.downloads += 1
+            Path(options[1]).write_bytes(source.read_bytes())
+            return b""
+        return source.read_bytes()
+
+    def release(version, content=b"the app", digest=None, url=None):
+        file = site / "Chess-Recorder-Intel.dmg"
+        file.write_bytes(content)
+        (site / "latest").write_text(json.dumps({"tag_name": version, "assets": [
+            {"name": "Chess-Recorder-Apple-Silicon.dmg", "digest": "", "browser_download_url": ""},
+            {"name": file.name, "browser_download_url": url or f"file://{file}",
+             "digest": digest or "sha256:" + hashlib.sha256(content).hexdigest()}]}))
+
+    github = type("GitHub", (), {"release": staticmethod(release), "downloads": 0})
+    monkeypatch.setenv("CHESS_RECORDER_LATEST", f"file://{site / 'latest'}")
+    monkeypatch.setattr(updates, "_curl", curl)
+    monkeypatch.setattr(updates, "_kind", lambda: "Intel")
+    monkeypatch.setattr(updates, "__version__", "1.9.0")
+    monkeypatch.setattr(store, "HOME", tmp_path / "Application Support")
+    monkeypatch.setattr(store, "SETTINGS", tmp_path / "settings.json")
+    return github
+
+
+def test_a_newer_version_is_fetched_once(github):
+    update = updates.Updates()
+    github.release("v1.10.0")
+    update.check()
+    update.check()
+    assert update.ready == "1.10.0" and github.downloads == 1
+    again = updates.Updates()  # the app was opened again before it was put in place
+    again.check()
+    assert again.ready == "1.10.0" and github.downloads == 1
+
+
+@pytest.mark.parametrize("version", ("v1.9.0", "v1.8.9", "v1.9", "nightly", ""))
+def test_nothing_happens_without_a_newer_version(github, version):
+    update = updates.Updates()
+    github.release(version)
+    update.check()
+    assert not update.ready and not github.downloads
+
+
+@pytest.mark.parametrize("trouble", ({"digest": "sha256:0"}, {"digest": "none"},
+                                     {"url": "https://example.com/app.dmg"}))
+def test_a_wrong_download_is_never_used(github, trouble):
+    update = updates.Updates()
+    github.release("v2.0", **trouble)
+    update.check()
+    assert not update.ready
+    assert not any(update.folder.glob("*"))
+
+
+def test_no_internet_is_no_trouble(github):
+    update = updates.Updates()
+    update.check()
+    assert not update.ready
+
+
+def test_only_the_real_page_is_trusted(monkeypatch):
+    monkeypatch.delenv("CHESS_RECORDER_LATEST", raising=False)
+    assert updates.Updates()._pages == updates.PAGE
+
+
+def test_it_is_put_in_place_when_the_app_closes(github, monkeypatch):
+    started = []
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
+    updates.Updates().finish()
+    assert not started  # nothing to do
+    for count in (1, 2, 2):  # it gives up after two tries that changed nothing
+        update = updates.Updates()
+        github.release("v2.0")
+        update.check()
+        update.reopen = count == 1
+        update.finish()
+        update.finish()
+        assert len(started) == count
+    (command, options), second = started
+    assert command[0] == "/bin/bash" and command[1].endswith("install.sh")
+    assert options["env"]["CHESS_RECORDER_URL"].endswith("Application%20Support/update")
+    assert options["start_new_session"] and options["env"]["CHESS_RECORDER_OPEN"] == "yes"
+    assert second[1]["env"]["CHESS_RECORDER_OPEN"] == "no"
