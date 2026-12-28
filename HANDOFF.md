@@ -15,12 +15,13 @@ should feel fast, calm and finished.
 - **Look:** the clean, flat, dark window. No outlines, shading, glow or extra lines of text. The
   arrow and frame never cover a piece. A knight's arrow turns a corner. The icon shows the piece to
   move, without letters.
-- **Simple first:** one switch, one Speed bar, one row for strength. Anything new has to earn its place.
+- **Simple first:** one switch, one Move time bar (two knobs), one row for strength. Anything new has to earn its place.
 - **The mouse belongs to the user.** They go on using it while Auto-play plays, and moving it never
   stops a move. Esc switches Auto-play off.
-- **A number in the window is a promise.** Speed 0.3 means 0.3 seconds from their move to ours.
-- **Not built, on purpose:** random move times, "human-like" moves, or anything else that hides
-  engine help from other players. The app is for bots, practice and studying your own games.
+- **A number in the window is a promise.** Move time 4 to 5 means 4 to 5 seconds from their move to ours.
+- **Move time is a range** and each move picks a random time in it: the user asked for this in 1.6.1.
+  The app is for bots, practice and studying your own games.
+- **Not built, on purpose:** "human-like" mouse movement or anything else made to fool a site's checks.
 - Ask when something is unclear. Use plain words. Say what was tested and what was not.
 - Try it for real (a browser, a real Mac through a `try-` branch), not only in unit tests.
 - Push finished work without asking; no pull requests. A new `__version__` on `main` is a release:
@@ -41,17 +42,18 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-1.6.0 brings: Auto-play beside a moving mouse, an arrow without animation, a frame that is exactly
-the square, and a second arrow (More > Second-best move). 1.5.1 brought Esc, a Speed that is kept,
+1.6.1 brings: a Move time range with a random time for each move, Auto-play beside a moving mouse,
+an arrow without animation, a frame that is exactly the square, and a second arrow (More >
+Second-best move). There is no 1.6.0 release: 1.6.1 replaced it before it came out. 1.5.1 brought Esc, a Speed that is kept,
 "Match them" playing 100 points above the opponent, and updates that come by themselves. Only for
 Apple silicon: the user dropped Intel Macs.
 
 Still open:
 
-- Nobody has confirmed yet how it does on the user's own Mac: speed at 0.3, the feel of the mouse,
+- Nobody has confirmed yet how it does on the user's own Mac: move time at 0.3, the feel of the mouse,
   and that the permissions stay on after the first update that comes by itself.
 - Chess.com and Lichess themselves were never tested, only a practice page that behaves like them.
 - At Speed 0.3 a slow, busy test Mac took 0.37 seconds in the middle (0.22 to 0.44, the first move 0.70).
 - Not tried: Windows, several screens.
-- The highest Elo levels need longer than Speed 0.3 gives them, so they play below their number there.
+- The highest Elo levels need longer than a move time of 0.3 gives them, so they play below their number there.
 - The piece reader could be trained again with all the board styles collected so far.

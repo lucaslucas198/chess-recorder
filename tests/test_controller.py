@@ -449,6 +449,37 @@ def test_a_move_takes_as_long_as_the_speed_says(make, pace):
         clock.run(1.2)
 
 
+@pytest.mark.parametrize("draw_", (0.0, 0.5, 1.0))
+def test_each_move_takes_a_time_from_the_range(make, monkeypatch, draw_):
+    monkeypatch.setattr("random.random", lambda: draw_)
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=4.0, pace_max=5.0)
+    assert controller.pace == pytest.approx(4.0 + draw_)
+    clock.step = 0.015
+    clock.run(6)
+    assert len(site.played) == 1
+    for reply in ("a7a6", "b7b6"):
+        site.board.push_uci(reply)
+        begin, count = clock.now, len(site.played)
+        while len(site.played) == count:
+            clock.run(0.015)
+        assert abs(clock.now - begin + MOUSE_TIME - (4.0 + draw_)) < 0.04
+        clock.run(1.2)
+
+
+def test_the_time_is_picked_again_for_every_move(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=4.0, pace_max=5.0)
+    clock.run(7)
+    picked = [controller.pace]
+    for reply in ("a7a6", "b7b6", "c7c6", "d7d6"):
+        site.board.push_uci(reply)
+        clock.run(7)
+        picked.append(controller.pace)
+    assert len(site.played) == 5 and len(set(picked)) == 5
+    assert all(4.0 <= seconds <= 5.0 for seconds in picked)
+
+
 def test_a_click_the_page_missed_is_repeated_as_a_drag(make):
     site = Site()
     site.ignore_clicks = 1

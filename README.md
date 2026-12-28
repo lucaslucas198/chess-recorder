@@ -80,9 +80,10 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 pointer is away for about a tenth of a second and comes back to your hand. It only waits while you
 hold the button down. To switch it off, press **Esc** or click the switch.
 
-**Speed** is the time from your opponent's move to yours, from 3 seconds down to 0.3: drag the
-slider, or type the number and press Return. Stockfish thinks inside that time, so very fast
-settings leave it less.
+**Move time** is the time from your opponent's move to yours, as a range between 0.3 and 10
+seconds. Every move takes a random time inside it, such as somewhere from 4 to 5 seconds. Drag
+the two knobs, or type the numbers and press Return. Put both on the same number for a steady
+speed. Stockfish thinks inside that time, so very fast settings leave it less.
 
 **Strength** has three settings:
 

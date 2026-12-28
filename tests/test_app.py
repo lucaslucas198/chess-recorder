@@ -223,21 +223,50 @@ def test_rows_slide_open_and_shut(window, run):
     assert window.height() == short and window.elo_row.isHidden()
 
 
-def test_speed_can_be_dragged_and_typed(window):
+def test_move_time_range_can_be_dragged_and_typed(window):
     assert window.pace_row.isHidden()
     window.auto.setChecked(True)
-    assert not window.pace_row.isHidden() and window.pace_dial.number.text() == "1.0 s"
-    slider = window.pace_dial.slider
-    slider.setValue(slider.maximum())
-    assert window.options.pace == app.FASTEST  # right is fast
-    slider.setValue(slider.minimum())
-    assert window.options.pace == app.SLOWEST
-    box = window.pace_dial.number
-    box.lineEdit().setText("2.4 s")
-    box.interpretText()
-    assert window.options.pace == 2.4
+    dial, options = window.pace_dial, window.options
+    first, second = dial.numbers
+    assert not window.pace_row.isHidden() and dial.values() == (1.0, 1.0)
+
+    def type_in(box, text):
+        box.lineEdit().setText(text)
+        box.interpretText()
+
+    type_in(second, "5 s")
+    type_in(first, "4 s")
+    assert (options.pace, options.pace_max) == (4.0, 5.0)
+    type_in(first, "6 s")  # past the other one, which follows
+    assert (options.pace, options.pace_max) == (6.0, 6.0)
+    type_in(second, "0.5 s")
+    assert (options.pace, options.pace_max) == (0.5, 0.5)
+
+    slider = dial.slider
+    slider.resize(260, slider.height())
+
+    def drag(knob, to):
+        middle = slider.height() // 2
+        QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=QPoint(int(slider.centre(knob)), middle))
+        QTest.mouseMove(slider, QPoint(to, middle))
+        QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=QPoint(to, middle))
+
+    drag(1, 259)  # the right knob, even with both on one value
+    assert (options.pace, options.pace_max) == (0.5, app.SLOWEST)
+    drag(0, 0)
+    assert (options.pace, options.pace_max) == (app.FASTEST, app.SLOWEST)
+    drag(0, 259)  # the left knob stops at the right one
+    assert options.pace == options.pace_max == app.SLOWEST
+    type_in(first, "4 s")
     window._save_settings()
-    assert app.Window().options.pace == 2.4
+    again = app.Window().options
+    assert (again.pace, again.pace_max) == (4.0, app.SLOWEST)
+
+
+def test_a_saved_speed_from_before_the_range_is_kept(window):
+    app.store.update(app.SETTINGS, pace=2.4)
+    again = app.Window().options
+    assert (again.pace, again.pace_max) == (2.4, 2.4)
 
 
 def test_strength(window, run, monkeypatch):
@@ -378,11 +407,11 @@ def test_any_number_can_be_typed(window, typed, elo):
 
 
 def test_seconds_can_be_typed_with_a_comma(window):
-    box = window.pace_dial.number
+    box = window.pace_dial.numbers[1]
     box.selectAll()
     QTest.keyClicks(box, "2,4")
     QTest.keyClick(box, Qt.Key.Key_Return)
-    assert window.options.pace == 2.4
+    assert window.options.pace_max == 2.4
 
 
 def test_our_own_number_is_not_their_rating(window, run, monkeypatch):

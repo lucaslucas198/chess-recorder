@@ -67,10 +67,10 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   the engine look for two lines, because that costs it a little strength.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
-  The speed row only shows while auto-play is on.
+  The move time row only shows while auto-play is on.
   Panes and buttons are flat: one shade, no outlines, no gradients, no explaining lines.
-- `Options.pace` is the time from their move landing (`_turn_since`) to the end of our click, all
-  included. The mouse needs `MOUSE_TIME` of it, the engine gets what is left, and the click starts so
+- `Controller.pace` is the time from their move landing (`_turn_since`) to the end of our click, all
+  included. It is drawn for each position between `Options.pace` and `pace_max` (equal: steady). The mouse needs `MOUSE_TIME` of it, the engine gets what is left, and the click starts so
   that it ends on time; `_behind` makes up for a computer that is slower at it. Whatever is added in
   between must fit in, not come on top. Below `QUICK` the app looks more often.
 - Three strengths: Full is everything Stockfish has (`BEST_THINK_TIME`), Match them is `A_LITTLE`

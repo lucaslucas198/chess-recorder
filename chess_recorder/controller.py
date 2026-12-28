@@ -1,6 +1,7 @@
 """The watch -> record -> suggest -> play loop, free of any window code."""
 from __future__ import annotations
 
+import random
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,7 @@ Way = Tuple[Cell, Cell, bool]
 class Options:
     auto_move: bool = False
     pace: float = 1.0  # seconds from their move to ours, everything included
+    pace_max: float = 0.0  # if above `pace`, each move takes a random time between the two
     second: bool = False  # also show the second-best move
 
     @property
@@ -121,11 +123,18 @@ class Controller:
     def _forget_position(self) -> None:
         self.move: Optional[chess.Move] = None  # the move the arrow shows
         self.second: Optional[chess.Move] = None  # and the other arrow
+        self._draw = random.random()  # where in the range this move's time lies
         self._watched = ""
         self._turn_since: Optional[float] = None  # when their move had landed
         self._played_at: Optional[float] = None
         self._attempts = 0
         self._checked = False
+
+    @property
+    def pace(self) -> float:
+        """Seconds from their move to ours, this time."""
+        o = self.options
+        return o.pace + self._draw * max(0.0, o.pace_max - o.pace)
 
     @property
     def lost(self) -> bool:
@@ -389,7 +398,7 @@ class Controller:
             most = BEST_THINK_TIME if ours and self.engine.elo is None else THINK_TIME
             self.engine.lines = 2 if ours and self.options.second else 1
             if ours and self.options.auto_move:  # what the mouse leaves of the time
-                left = self._turn_since + self.options.pace - self._lead() - now
+                left = self._turn_since + self.pace - self._lead() - now
                 most = max(0.04, min(most, left - 0.03))
             self.engine.think_time = most
             self.engine.watch(board)
@@ -449,7 +458,7 @@ class Controller:
                 or second != self.second and (settled or self.second is None)):
             self._show_arrow(move, second, gambit, now)
         if (self.options.auto_move and final and not self.holding()
-                and now >= self._turn_since + self.options.pace - self._lead()):
+                and now >= self._turn_since + self.pace - self._lead()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:
@@ -495,7 +504,7 @@ class Controller:
         self._checked = False
         # Click first; a site that only takes dragging gets that next, and more slowly.
         self._playing = self.play(start, end, promotion, self._attempts > 1)
-        self._due = None if promotion or self._attempts > 1 else self._turn_since + self.options.pace
+        self._due = None if promotion or self._attempts > 1 else self._turn_since + self.pace
 
     def _finish_playing(self, now: float) -> bool:
         """The mouse works in the background. True once it is done."""
