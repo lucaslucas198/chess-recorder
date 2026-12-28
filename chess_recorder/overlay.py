@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, NamedTuple, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -25,6 +25,7 @@ FRAME = 0.055  # the line around the piece's square
 ROUND = 0.15  # its corners
 SHAFT = 0.12
 HEAD_WIDTH, HEAD_LENGTH = 0.38, 0.31
+BEND = 0.2  # the corner in a knight's arrow
 NOTCH = 0.06  # how far the back of the head is cut in
 SOFT = 0.09  # rounds the corners of the arrow
 TAIL_GAP, CORNER_GAP = 0.49, 0.44  # from the middle of the piece to its frame
@@ -35,17 +36,50 @@ def _towards(a: QPointF, b: QPointF, distance: float) -> QPointF:
     return a + (b - a) * (distance / math.hypot(b.x() - a.x(), b.y() - a.y()))
 
 
-def _line(unit: float, start: Cell, end: Cell, takes: bool) -> Tuple[QPointF, QPointF]:
-    """Where the arrow begins and where its tip ends up."""
+def _route(unit: float, start: Cell, end: Cell, takes: bool) -> List[QPointF]:
+    """The points the arrow goes through, from the frame to where its tip ends up.
+    A knight's arrow goes two squares straight on and then turns the corner."""
     a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
     b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
     dx, dy = abs(end[0] - start[0]), abs(end[1] - start[1])
-    slant = math.hypot(dx, dy) / max(dx, dy)  # the edge is further away at an angle
+    slant = math.sqrt(2) if dx == dy else 1.0  # the edge is further away at an angle
     tail = (CORNER_GAP if dx == dy else TAIL_GAP) * slant
-    reach = math.hypot(dx, dy)
+    if {dx, dy} == {1, 2}:
+        corner = QPointF(b.x(), a.y()) if dx > dy else QPointF(a.x(), b.y())
+        before, after = _towards(corner, a, BEND * unit), _towards(corner, b, BEND * unit)
+        middle = before + after - corner  # of the circle the bend is a quarter of
+        turns = [math.pi / 2 * step / 12 for step in range(13)]
+        bend = [middle + (corner - after) * math.cos(t) + (corner - before) * math.sin(t)
+                for t in turns]
+        tip = _towards(b, corner, TIP_GAP * unit) if takes else b
+        return [_towards(a, corner, tail * unit), *bend, tip]
+    reach = max(dx, dy) * slant
     if takes:  # a piece on the very next square leaves room for a short head only
         reach = max(reach - TIP_GAP * slant, tail + 0.8 * HEAD_LENGTH)
-    return _towards(a, b, tail * unit), _towards(a, b, reach * unit)
+    return [_towards(a, b, tail * unit), _towards(a, b, reach * unit)]
+
+
+def _first(points: List[QPointF], length: float) -> List[QPointF]:
+    """The beginning of a line through these points."""
+    passed = points[:1]
+    for a, b in zip(points, points[1:]):
+        step = math.hypot(b.x() - a.x(), b.y() - a.y())
+        if step >= length:
+            return passed + [_towards(a, b, length)]
+        passed.append(b)
+        length -= step
+    return passed
+
+
+def _length(points: List[QPointF]) -> float:
+    return sum(math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(points, points[1:]))
+
+
+def _through(points: List[QPointF]) -> QPainterPath:
+    path = QPainterPath(points[0])
+    for point in points[1:]:
+        path.lineTo(point)
+    return path
 
 
 def _stroke(path: QPainterPath, width: float) -> QPainterPath:
@@ -56,26 +90,21 @@ def _stroke(path: QPainterPath, width: float) -> QPainterPath:
     return stroker.createStroke(path)
 
 
-def _arrow_shape(unit: float, tail: QPointF, tip: QPointF) -> QPainterPath:
-    along = _towards(QPointF(0, 0), tip - tail, 1)
+def _arrow_shape(unit: float, points: List[QPointF]) -> QPainterPath:
+    length, tip = _length(points), points[-1]
+    size = min(1.0, length / (HEAD_LENGTH * unit))  # a short arrow has a small head
+    neck = _first(points, max(0.0, length - HEAD_LENGTH * unit))[-1]
+    along = _towards(QPointF(0, 0), tip - neck, unit)  # so the head turns with the bend
     across = QPointF(-along.y(), along.x())
-    length = QPointF.dotProduct(tip - tail, along) / unit
-    head = min(1.0, length / HEAD_LENGTH)  # a short arrow has a small head
-
-    def at(back: float, side: float) -> QPointF:
-        return tip - along * (back * unit) + across * (side * unit)
-
-    back, wide = HEAD_LENGTH * head, HEAD_WIDTH / 2 * head - SOFT / 2
-    right = [(SOFT / 2, 0.0), (back, wide)]
-    if length > HEAD_LENGTH:
-        right += [(back - NOTCH, SHAFT / 2 - SOFT / 2), (length, SHAFT / 2 - SOFT / 2)]
-    path = QPainterPath(at(*right[0]))
-    for point in right[1:]:
-        path.lineTo(at(*point))
-    for distance, side in reversed(right[1:]):
-        path.lineTo(at(distance, -side))
-    path.closeSubpath()
-    return path.united(_stroke(path, SOFT * unit)).simplified()
+    back, wide = tip - along * (HEAD_LENGTH * size), across * (HEAD_WIDTH / 2 * size - SOFT / 2)
+    head = _through([tip - along * (SOFT / 2), back + wide,
+                     back + along * (NOTCH * size), back - wide])
+    head.closeSubpath()
+    shape = head.united(_stroke(head, SOFT * unit))
+    if size == 1.0:
+        shaft = _first(points, length - (HEAD_LENGTH - NOTCH) * unit)
+        shape = shape.united(_stroke(_through(shaft), SHAFT * unit))
+    return shape
 
 
 def _part(progress: float, begin: float, finish: float) -> float:
@@ -101,13 +130,11 @@ def paint_arrow(
     seen = painter.opacity()
     grown = _part(progress, ARROW_AT, 1)
     if grown:
-        tail, tip = _line(unit, start, end, takes)
-        along = _towards(QPointF(0, 0), tip - tail, 1)
-        length = QPointF.dotProduct(tip - tail, along)
+        route = _route(unit, start, end, takes)
+        length = _length(route)
         begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
         painter.setOpacity(seen * _part(progress, ARROW_AT, 0.5))
-        painter.fillPath(_arrow_shape(unit, tail, tail + along * (begin + (length - begin) * grown)),
-                         colour)
+        painter.fillPath(_arrow_shape(unit, _first(route, begin + (length - begin) * grown)), colour)
     painter.setOpacity(seen * (1.0 if framed else _part(progress, 0, FRAMED_AT)))
     painter.setPen(QPen(colour, FRAME * unit))
     painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -125,11 +152,9 @@ def arrow_mask(start: Cell, end: Cell, takes: bool = True) -> np.ndarray:
     image.fill(0)
     painter = QPainter(image)
     paint_arrow(painter, side, start, end, takes=takes)
-    tail, tip = _line(CELL, start, end, takes)
-    lane = QPainterPath(tail)
-    lane.lineTo(_towards(tail, tip, max(HEAD_LENGTH * CELL, math.hypot(
-        tip.x() - tail.x(), tip.y() - tail.y())) - HEAD_WIDTH / 2 * CELL))
-    painter.fillPath(_stroke(lane, (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
+    route = _route(CELL, start, end, takes)
+    lane = _first(route, max(HEAD_LENGTH * CELL, _length(route)) - HEAD_WIDTH / 2 * CELL)
+    painter.fillPath(_stroke(_through(lane), (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
     painter.end()
     pixels = np.frombuffer(image.constBits(), np.uint8).reshape(side, image.bytesPerLine() // 4, 4)
     covered = (pixels[:, :side, 3] > 0).astype(np.uint8)

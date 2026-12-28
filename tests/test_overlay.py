@@ -54,3 +54,13 @@ def test_the_frame_stays_when_the_same_piece_gets_another_move():
     arrow.show_arrow((6, 7), (5, 5), takes=False)  # another piece gets a new one
     assert not arrow.current.framed
     arrow.close()
+
+
+def test_a_knights_arrow_turns_a_corner():
+    # e4 to f6 and e4 to g5: two squares straight on, then one to the side
+    for end, passed, missed in (((5, 2), ((4, 3), (4, 2)), (5, 3)),
+                                ((6, 3), ((5, 4), (6, 4)), (5, 3))):
+        arrow = painted((4, 4), end, 1.0, takes=False)
+        assert all(middle(arrow, cell, 0.6) > 0.1 for cell in passed)
+        assert middle(arrow, missed, 0.6) == 0
+        assert middle(arrow, end, 0.3) > 0.1
