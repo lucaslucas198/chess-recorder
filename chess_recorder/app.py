@@ -335,7 +335,7 @@ class Window(Pane):
             dial.number.editingFinished.connect(self._step_back)
         self.gambits = button("Gambits", self._open_gambits, opens=True)
         self.pause = button("Pause", self._toggle)
-        self.select = button("Select the board by hand", self._pick, opens=True)
+        self.select = button("Select the board by hand", self._pick, "soft", opens=True)
         self.more = button("More", self._toggle_more)
 
         # Under More: the recorded game, and two corrections.
@@ -355,14 +355,14 @@ class Window(Pane):
         self.score.setToolTip("A game that stops before the end counts as won or lost\n"
                               "when one side was clearly winning.")
         below.addWidget(self.score)
-        self.copy = button("Copy game", self._copy)
-        below.addLayout(row(self.copy, button("Saved games", self._open_games, opens=True)))
+        self.copy = button("Copy game", self._copy, "soft")
+        below.addLayout(row(self.copy, button("Saved games", self._open_games, "soft", opens=True)))
         wrong = QLabel("Did I get something wrong?")
         wrong.setObjectName("hint")
         wrong.setContentsMargins(4, 6, 4, 0)
         below.addWidget(wrong)
-        self.side = button("", self._wrong_side)  # they say what is right instead
-        self.turn = button("", self._wrong_turn)
+        self.side = button("", self._wrong_side, "soft")  # they say what is right instead
+        self.turn = button("", self._wrong_turn, "soft")
         below.addLayout(row(self.side, self.turn))
         below.addWidget(self.select)
         self.extras = Fold(extras)
