@@ -480,6 +480,18 @@ def test_the_time_is_picked_again_for_every_move(make):
     assert all(4.0 <= seconds <= 5.0 for seconds in picked)
 
 
+def test_the_shortest_time_leaves_the_engine_next_to_nothing(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True, pace=0.1)
+    clock.step = 0.015
+    clock.run(1)
+    site.board.push_uci("a7a6")
+    begin = clock.now
+    while len(site.played) < 2:
+        clock.run(0.015)
+    assert clock.now - begin < 0.08 and controller.engine.think_time == 0.02
+
+
 def test_a_click_the_page_missed_is_repeated_as_a_drag(make):
     site = Site()
     site.ignore_clicks = 1

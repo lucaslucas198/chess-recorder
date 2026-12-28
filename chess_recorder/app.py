@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, focus, permissions, store
-from .controller import Controller, Options
+from .controller import HURRY, Controller, Options
 from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
@@ -52,7 +52,7 @@ RATING_EVERY = 2.0
 RATING_FIRST = 0.6  # until their rating has been read
 MISSES = 3  # looks without a rating before asking for it
 MOST_OFFERED = 6  # gambits in the menu, the best for the user first
-FASTEST, SLOWEST = 0.3, 10.0  # seconds for one automatic move
+FASTEST, SLOWEST = 0.1, 10.0  # seconds for one automatic move
 FULL, MATCH, FIXED = range(3)  # how strong the engine plays
 
 # Flat and quiet: one shade for panes, no outlines, no shading. Greys are see-through for the glass.
@@ -825,6 +825,7 @@ class Window(Pane):
             return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = self._give_front(from_anyone=True)
+        hurry = self.controller.pace < HURRY
 
         def work() -> Union[float, bool, None]:
             """When it was done, or False if it didn't begin."""
@@ -832,6 +833,7 @@ class Window(Pane):
                 time.sleep(0.25)  # until the browser is really in front
             if self.paused or self.area is not area or not self.options.auto_move or button_down():
                 return False
+            self.mouse.hurry = hurry
             self.mouse.play(point(start), point(end), promotion and point(promotion), drag)
             return None if was_in_front else time.monotonic()
 

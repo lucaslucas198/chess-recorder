@@ -42,7 +42,7 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-1.6.1 brings: a Move time range with a random time for each move, Auto-play beside a moving mouse,
+1.6.2 lets Move time go down to 0.1 seconds (measured in a browser here: 0.12). 1.6.1 brought: a Move time range with a random time for each move, Auto-play beside a moving mouse,
 an arrow without animation, a frame that is exactly the square, and a second arrow (More >
 Second-best move). There is no 1.6.0 release: 1.6.1 replaced it before it came out. 1.5.1 brought Esc, a Speed that is kept,
 "Match them" playing 100 points above the opponent, and updates that come by themselves. Only for

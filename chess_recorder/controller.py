@@ -24,6 +24,7 @@ SETTLE = 0.05  # seconds for the arrow to leave the screen before reading again
 MOUSE_TIME = 0.09  # seconds the pointer is away to play a move, if the computer is quick
 WAY_BACK = 0.04  # seconds from the piece landing until the pointer is back
 MOST_BEHIND = 0.1  # seconds it may start earlier to make up for a slow one
+HURRY = 0.25  # seconds a move; below that thinking and clicking get as short as they can be
 QUICK = 1.0  # seconds a move; below that it looks more often
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
 CONFIRM_WITHIN = 2.0  # (half at a quick pace) once played, a move must appear on the board by then
@@ -399,7 +400,7 @@ class Controller:
             self.engine.lines = 2 if ours and self.options.second else 1
             if ours and self.options.auto_move:  # what the mouse leaves of the time
                 left = self._turn_since + self.pace - self._lead() - now
-                most = max(0.04, min(most, left - 0.03))
+                most = max(0.02 if self.pace < HURRY else 0.04, min(most, left - 0.03))
             self.engine.think_time = most
             self.engine.watch(board)
         analysis = self.engine.look(board)
