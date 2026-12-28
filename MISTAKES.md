@@ -2,6 +2,10 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **A release stopped because the tests crashed on a Mac.** The glass code had gone to `main` with
+  `[skip ci]`, and the tests had only run on Linux. Offscreen Qt has no real Mac window, and asking
+  for one crashed. Rule: run a change that calls into macOS on a Mac (start the workflow on the
+  branch) before it goes to `main`.
 - **The first glass was almost black.** It looked right in a mock-up here, but Apple's glass darkens
   on its own. Rule: judge looks that the system draws on pictures from a real Mac.
 - **The gambit window skipped the glass.** It had its own `showEvent` and never called the one it
