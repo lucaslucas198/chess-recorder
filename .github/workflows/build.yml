@@ -92,6 +92,8 @@ jobs:
         with: {python-version: "3.13", cache: pip}
       - run: pip install -q -r requirements.txt pytest
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: mkdir -p out; python try/bench.py 2>&1 | tee out/bench.txt
+        timeout-minutes: 2
       - run: bash try/run.sh out/white python
         timeout-minutes: 4
       - if: always()

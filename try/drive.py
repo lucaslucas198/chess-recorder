@@ -18,9 +18,13 @@ def timed(p,now,gone): a=time.perf_counter(); paint_(p,now,gone); times.append((
 menu.paint=timed; menu.begin()
 def press_start():
     if "black" in sys.argv:
-        from pynput.keyboard import Controller as Keys, Key
-        def tap(): k=Keys(); k.press(Key.space); time.sleep(.05); k.release(Key.space)
-        return hand(tap)
+        if sys.platform=="darwin":
+            import Quartz as Q
+            for down in (True,False): Q.CGEventPost(Q.kCGHIDEventTap,Q.CGEventCreateKeyboardEvent(None,49,down))   # space
+        else:
+            from pynput.keyboard import Controller as Keys, Key
+            k=Keys(); k.press(Key.space); k.release(Key.space)
+        return
     c=menu.mapToGlobal(menu.rect().topLeft()); s=A_menu.START.center(); hand(lambda:click(c.x()+A_menu.EDGE+s.x(),c.y()+A_menu.EDGE+s.y()))
 def frames():
     import statistics as st
