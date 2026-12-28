@@ -1,5 +1,5 @@
 """A small chess site for trying the app in a real browser. Usage: web.py [black]"""
-import json, random, sys, time
+import json, random, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import chess, chess.svg
 
@@ -78,4 +78,7 @@ class H(BaseHTTPRequestHandler):
             if q >= 0 and not (sel is not None and q != sel and go(q, self.path == "/press")) and self.path == "/press":
                 p = B.piece_at(q); sel = q if p and p.color == B.turn else None; version += 1; anim = False
         self.out(json.dumps(state()), "application/json")
-ThreadingHTTPServer(("127.0.0.1", 8123), H).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self):  # the usual one looks up this computer's name on the network, and macOS asks about that
+        socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = self.server_address
+Server(("127.0.0.1", 8123), H).serve_forever()
