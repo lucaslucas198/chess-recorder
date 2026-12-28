@@ -16,7 +16,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QSc
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QProxyStyle, QPushButton,
-    QStyle, QVBoxLayout, QWidget,
+    QStyle, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from . import __version__, focus, permissions, store
@@ -25,9 +25,10 @@ from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
 from .history import History
+from .logo import app_icon, logo_picture, menu_bar_icon, move_icon, result_icon
 from .menu import Menu
 from .openings import Gambit, Plan
-from .overlay import AreaPicker, ArrowOverlay, EvalBar, arrow_mask
+from .overlay import GOLD, AreaPicker, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
 from .screen import Capture, Mouse, MouseTaken, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
@@ -40,6 +41,7 @@ TICK_MS = 40
 ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
+FACE_EVERY = 0.25  # the Dock icon follows at most this often
 LEAVE_FOR = 1.0  # seconds to keep trying to give the front back after a click here
 FOCUS_EVERY = 0.4
 RATING_EVERY = 2.0
@@ -168,6 +170,9 @@ class Window(QWidget):
         self.picker: Optional[AreaPicker] = None
         self._last_search = float("-inf")
         self._icon = ""
+        self._face: tuple = ()  # what the icon in the Dock or taskbar shows
+        self._last_face = float("-inf")
+        self.tray: Optional[QSystemTrayIcon] = None
 
         path = find_engine(self.engine_path)
         self.controller = Controller(
@@ -207,6 +212,8 @@ class Window(QWidget):
         self.setWindowOpacity(0.0)
         self.show()
         self._arrival.start()
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self._add_tray()
 
     # -------------------------------------------------------------- layout
 
@@ -240,6 +247,11 @@ class Window(QWidget):
         self.setStyleSheet(STYLE)
 
         # The move.
+        self.logo = QLabel()  # until there is a piece to show
+        self.logo.setPixmap(logo_picture())
+        self.logo.setScaledContents(True)
+        self.logo.setFixedSize(52, 52)
+        self.logo.hide()
         self.icon = QSvgWidget()
         self.icon.setObjectName("icon")
         self.icon.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -265,6 +277,7 @@ class Window(QWidget):
         inside.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(12)
+        top.addWidget(self.logo)
         top.addWidget(self.icon)
         top.addLayout(words, 1)
         inside.addLayout(top)
@@ -367,6 +380,7 @@ class Window(QWidget):
             self.detail.setFixedHeight(20 if len(detail) < 29 else 38 if len(detail) < 52 else 72)
             self.fix.setText(fix)
             self.fix.setVisible(bool(fix))
+        self.logo.setVisible(not (piece or fix) and len(detail) < 26)  # longer words need the room
         if piece != self._icon or not self._icon:
             self._icon = piece
             self.icon.setVisible(bool(piece))
@@ -531,6 +545,69 @@ class Window(QWidget):
             self._look_for_board()
             self._last_search = float("-inf")
 
+    # ------------------------------------------------- icons outside the window
+
+    def _add_tray(self) -> None:
+        """The knight in the menu bar, with the few things one needs in a hurry."""
+        self.tray = QSystemTrayIcon(menu_bar_icon(), self)
+        menu = QMenu()
+        self._tray_menu = menu  # the icon doesn't keep it alive
+        now = menu.addAction("")
+        now.setEnabled(False)
+        menu.addSeparator()
+        auto = menu.addAction("Auto-play")
+        auto.setCheckable(True)
+        auto.triggered.connect(lambda on: self.auto.setChecked(on))
+        pause = menu.addAction("Pause")
+        pause.triggered.connect(lambda _on=False: self._toggle())
+        menu.addAction("Show window").triggered.connect(lambda _on=False: self._come_forward())
+        menu.addSeparator()
+        menu.addAction("Quit Chess Recorder").triggered.connect(lambda _on=False: self.close())
+
+        def refresh() -> None:
+            now.setText(self.title.text() or "Chess Recorder")
+            auto.setChecked(self.auto.isChecked())
+            pause.setText("Resume" if self.paused else "Pause")
+
+        menu.aboutToShow.connect(refresh)
+        refresh()
+        self.tray.setContextMenu(menu)
+        self.tray.setToolTip("Chess Recorder")
+        if not permissions.MAC:  # there, any click opens the menu
+            self.tray.activated.connect(
+                lambda why: why == QSystemTrayIcon.ActivationReason.Trigger and self._come_forward())
+        self.tray.show()
+
+    def _come_forward(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _show_face(self, now: float) -> None:
+        """The icon in the Dock or taskbar shows the move, and how the game ended."""
+        c, arrow = self.controller, self.view.arrow.current
+        board, face = c.tracker.board, ()
+        if self.paused or self.area is None and not c.result:
+            pass
+        elif c.result:
+            face = "result", board.outcome().winner if board.outcome() else None, c.bottom
+        elif arrow and c.move and board.piece_at(c.move.from_square):
+            face = ("move", board.piece_at(c.move.from_square),
+                    chess.square_name(c.move.to_square), arrow.colour == GOLD)
+        elif board.turn == c.bottom and self._face[:1] == ("move",):
+            return  # the next arrow is on its way
+        if face == self._face or now - self._last_face < FACE_EVERY:
+            return
+        self._face, self._last_face = face, now
+        if not face:
+            icon = app_icon()
+        elif face[0] == "move":
+            icon = move_icon(*face[1:])
+        else:
+            winner, side = face[1:]
+            icon = result_icon(None if winner is None else winner == side, side)
+        QApplication.setWindowIcon(icon)
+
     # ----------------------------------------------------------- main loop
 
     def _grab_board(self) -> np.ndarray:
@@ -547,6 +624,7 @@ class Window(QWidget):
                                             or QApplication.activeModalWidget()):
             if self._give_front():
                 self._leave_until = 0.0
+        self._show_face(now)
         if self.paused or picking:
             return
         try:
@@ -766,6 +844,8 @@ class Window(QWidget):
         self.timer.stop()
         store.update(SETTINGS, place=[self.x(), self.y()])
         self.view.close()
+        if self.tray:
+            self.tray.hide()
         if self.gambit_window:
             self.gambit_window.close()
         if self.controller.engine:
@@ -779,10 +859,15 @@ def _board_area(board: Rect, searched: QRectF) -> QRectF:
 
 
 def main() -> int:
+    if sys.platform == "win32":  # or the taskbar shows Python's icon
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(permissions.APP_ID)
     # Qt would otherwise pull this app in front of the browser on a Mac.
     os.environ.setdefault("QT_MAC_SET_RAISE_PROCESS", "0")
     app = QApplication(sys.argv)
     app.setApplicationName("Chess Recorder")
+    app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)  # the window hides while an area is picked
     if "--self-test" in sys.argv:
         from .selftest import run

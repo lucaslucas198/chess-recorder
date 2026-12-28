@@ -18,6 +18,7 @@ def run() -> int:
     from .engine import Engine, find_engine
     from .gambits import GambitWindow
     from .history import History
+    from .logo import app_icon, menu_bar_icon, move_icon
     from .openings import Plan, gambits
     from .rating import RatingReader
 
@@ -47,6 +48,9 @@ def run() -> int:
     finally:
         engine.close()
     print("Stockfish: ok,", path)
+    icons = app_icon(), menu_bar_icon(), move_icon(board.piece_at(chess.D3), "h7", False)
+    assert not any(icon.isNull() for icon in icons)
+    print("logo: ok")
     window = GambitWindow(Plan(), History(Path("nowhere")), lambda: None, lambda: None, "")
     assert len(gambits()) == len(window.rows)
     print("gambits: ok")

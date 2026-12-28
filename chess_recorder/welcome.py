@@ -8,6 +8,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import permissions
+from .logo import logo_picture
 from .permissions import WHO
 
 
@@ -46,6 +47,10 @@ class Welcome(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style)
         self.setFixedWidth(430)
+        logo = QLabel()
+        logo.setPixmap(logo_picture())
+        logo.setScaledContents(True)
+        logo.setFixedSize(60, 60)
         title = QLabel("Two quick permissions")
         title.setObjectName("title")
         intro = QLabel("Your Mac asks before an app may do these things. "
@@ -65,7 +70,7 @@ class Welcome(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
-        for widget in (title, intro, self.screen_step, self.mouse_step, self.hint, self.go):
+        for widget in (logo, title, intro, self.screen_step, self.mouse_step, self.hint, self.go):
             layout.addWidget(widget)
         self._timer = QTimer(self)
         self._timer.setInterval(700)

@@ -52,6 +52,19 @@ def front():
     f=NSWorkspace.sharedWorkspace().frontmostApplication(); n="US" if f and f.processIdentifier()==os.getpid() else f"{f.localizedName()} {f.processIdentifier()}" if f else None
     if n!=last[0]: last[0]=n; print(t(),"FRONT",n,flush=True)
 F=QTimer(); F.timeout.connect(front); NSWorkspace and F.start(50)
+seen=[None,0]
+def face():
+    f=(w._face[:1]+tuple(str(x) for x in w._face[1:]),w.tray is not None)
+    if f!=seen[0]:
+        seen[0]=f; print(t(),"FACE",f,flush=True)
+        if w._face and seen[1]<3: seen[1]+=1; n=seen[1]; QTimer.singleShot(350,lambda:shot(f"dock{n}"))
+G=QTimer(); G.timeout.connect(face); G.start(50)
+def tray():
+    r=w.tray.geometry(); print(t(),"TRAY",r,flush=True); hand(lambda:click(r.center().x(),r.center().y()))
+def tray_shot(): shot("tray"); log("menu bar menu open")
+def key(code):
+    import Quartz as Q
+    for down in (True,False): Q.CGEventPost(Q.kCGHIDEventTap,Q.CGEventCreateKeyboardEvent(None,code,down))
 from pynput.mouse import Controller,Button
 M=Controller()
 def hand(f): threading.Thread(target=f,daemon=True).start()
@@ -62,7 +75,7 @@ def drag():
     for i in range(1,21): M.position=(X,Y-u*i/10); M.move(0,0); time.sleep(.06)
     time.sleep(.5); print(t(),"HELD arrow still there:",w.view.arrow.current is not None,flush=True); M.release(Button.left)
 from chess_recorder.openings import gambits
-key=next(g for g in gambits() if g.name=="Alien Gambit").key
+gambit_key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
     at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
@@ -71,10 +84,12 @@ elif "lose" in sys.argv:
         b=w.levels if hasattr(w,"levels") else w.level; p=b.mapToGlobal(b.rect().center()); print(t(),"CLICK our window",p,flush=True); click(p.x(),p.y())
     def man(a,b):
         for q in (a,b): x,y=ord(q[0])-97,8-int(q[1]); u=w.area.width()/8; click(w.area.x()+(x+.5)*u,w.area.y()+(y+.5)*u); time.sleep(.25)
+    if sys.platform=="darwin":
+        at(1500,tray); hand(lambda:(time.sleep((2300+LATER[0])/1000),os.system(f"screencapture -x {out}/tray.png"),key(53)))
     at(3500,lambda:hand(lambda:man("f2","f3"))); at(5500,lambda:hand(own)); at(7000,lambda:(log("so far"),hand(lambda:man("g2","g4"))))
 else:
     at(4000,lambda:(log("start"),shot("a1"),hand(lambda:click(w.area.x()+w.area.width()+25,w.area.y()+300))))   # a click on the page beside the board: it must be in front afterwards
-    at(6000,lambda:(w.plan.set(key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
+    at(6000,lambda:(w.plan.set(gambit_key,True),w._gambits_changed(),w._strength_chosen(1),w.level.set_now(1)))
     at(9000,lambda:(log("before drag"),hand(drag)))
     at(9900,lambda:shot("a2"))
     at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
