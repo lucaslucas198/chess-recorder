@@ -26,7 +26,7 @@ BOARD_COLOURS = {
     "square light": "#ebecd0", "square dark": "#739552",
     "square light lastmove": "#f5f682", "square dark lastmove": "#b9ca43",
 }
-RATING_COLOURS = {"Sound": "#3fb950", "Tricky": "#f0a020", "Risky": "#f0605a"}
+RATING_COLOURS = {"Sound": "#3fb950", "Tricky": "#f0a020", "Risky": "#f4736d"}
 
 
 def board_svg(board: chess.Board, white: bool) -> QByteArray:
@@ -239,7 +239,7 @@ class GambitWindow(Pane):
             nothing = QLabel("No opening has that name.")
             nothing.setObjectName("detail")
             column.addWidget(nothing)
-        column.addStretch()
+        column.addStretch(1)  # or a single result with a long name fills the whole height
         self.scroll.setWidget(body)
         if found:
             self.choose(found[0])
@@ -265,6 +265,7 @@ class GambitWindow(Pane):
         self.facts.setText(facts)
         self.facts.setToolTip("Stockfish's score for you once the gambit is played, in pawns.")
         self.idea.setText(gambit.idea)
+        self.idea.setVisible(bool(gambit.idea))
         self.line.setText(numbered(gambit))
         self._draw()
         self._resume()

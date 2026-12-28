@@ -70,9 +70,10 @@ QWidget { color: #f1f3f5; font-size: 13px; }
 #list { background: transparent; }
 QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: #454b53; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: rgba(255,255,255,0.18); border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px; }
+QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px;
+  placeholder-text-color: #aab2bb; }
 QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.14); border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #2578ff; border-radius: 2px; }
 QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #ffffff; }
@@ -94,7 +95,8 @@ QMenu::item { padding: 6px 14px 6px 10px; border-radius: 8px; }
 QMenu::item:selected { background: #393e45; }
 QPushButton#soft { background: rgba(255,255,255,0.08); color: #f1f3f5; }
 QPushButton#soft:hover { background: rgba(255,255,255,0.13); }
-QPlainTextEdit { background: rgba(255,255,255,0.055); border: none; border-radius: 10px; padding: 6px 8px; }
+QPlainTextEdit { background: rgba(255,255,255,0.055); border: none; border-radius: 10px; padding: 10px 12px;
+  placeholder-text-color: #aab2bb; }
 QToolTip { background: #282b30; color: #f1f3f5; border: 1px solid #393e45; }
 """
 
@@ -283,8 +285,8 @@ class Window(Pane):
         inside.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(12)
-        top.addWidget(self.logo)
-        top.addWidget(self.icon)
+        top.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignTop)  # stays put when the words need two lines
+        top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         top.addLayout(words, 1)
         inside.addLayout(top)
         inside.addWidget(self.opening)
@@ -339,7 +341,8 @@ class Window(Pane):
         # Under More: the recorded game, and two corrections.
         self.moves = QPlainTextEdit()
         self.moves.setReadOnly(True)
-        self.moves.setFixedHeight(70)
+        self.moves.document().setDocumentMargin(0)
+        self.moves.setFixedHeight(70)  # three whole lines
         self.moves.setPlaceholderText("Your game is recorded here.")
         extras = QWidget()
         below = QVBoxLayout(extras)
@@ -348,6 +351,7 @@ class Window(Pane):
         below.addWidget(self.moves)
         self.score = QLabel()
         self.score.setObjectName("hint")
+        self.score.setContentsMargins(4, 0, 4, 0)
         self.score.setToolTip("A game that stops before the end counts as won or lost\n"
                               "when one side was clearly winning.")
         below.addWidget(self.score)
@@ -355,7 +359,7 @@ class Window(Pane):
         below.addLayout(row(self.copy, button("Saved games", self._open_games, opens=True)))
         wrong = QLabel("Did I get something wrong?")
         wrong.setObjectName("hint")
-        wrong.setContentsMargins(0, 6, 0, 0)
+        wrong.setContentsMargins(4, 6, 4, 0)
         below.addWidget(wrong)
         self.side = button("", self._wrong_side)  # they say what is right instead
         self.turn = button("", self._wrong_turn)
@@ -391,21 +395,26 @@ class Window(Pane):
         self.turn.setText("It's their turn" if c.tracker.board.turn == c.bottom else "It's my turn")
 
     def _say(self, title: str, detail: str = "", piece: str = "", fix: str = "") -> None:
+        pictured = bool(piece) or not fix and len(detail) < 26  # longer words need the room
         if (title, detail, fix) != (self.title.text(), self.detail.text(), self.fix.text()):
             self.title.setText(title)
             self.title.setStyleSheet("font-size: 15px;" if piece and len(title) > 17 else
                                      "font-size: 17px;" if len(title) > 16 else "")
             self.detail.setText(detail)
-            # Instructions need more room than a verdict.
-            self.detail.setFixedHeight(20 if len(detail) < 29 else 38 if len(detail) < 52 else 72)
-            self.fix.setText(fix)
-            self.fix.setVisible(bool(fix))
-        self.logo.setVisible(not (piece or fix) and len(detail) < 26)  # longer words need the room
+            self.detail.setVisible(bool(detail))  # a title alone stands in the middle
+            for words, least in ((self.title, 26), (self.detail, 20)):  # as high as they need
+                words.ensurePolished()
+                words.setFixedHeight(min(96, max(least, words.heightForWidth(178 if pictured else 242))))
+        if not fix:
+            self.fix.hide()
+        self.logo.setVisible(pictured and not piece)
         if piece != self._icon or not self._icon:
             self._icon = piece
             self.icon.setVisible(bool(piece))
             if piece:
                 self.icon.load(QByteArray(chess.svg.piece(chess.Piece.from_symbol(piece)).encode()))
+        self.fix.setText(fix)
+        self.fix.setVisible(bool(fix))  # what goes, goes first, or the window jumps
 
     # ------------------------------------------------------------ settings
 
@@ -712,6 +721,7 @@ class Window(Pane):
         name = "" if c.lost else c.opening
         if name != self.opening.toolTip():
             self.opening.setToolTip(name)
+            self.opening.ensurePolished()  # or the first name is measured in another font
             self.opening.setText(self.opening.fontMetrics().elidedText(
                 name, Qt.TextElideMode.ElideRight, 240))
             self.opening.setVisible(bool(name))
@@ -811,8 +821,10 @@ class Window(Pane):
         if found == self.offered:
             return
         self.offered = found
-        self.offer.setText(f"Play {found[0].name}" if len(found) == 1
-                           else f"{len(found)} gambits fit here")
+        self.offer.ensurePolished()
+        self.offer.setText(self.offer.fontMetrics().elidedText(
+            f"Play {found[0].name}", Qt.TextElideMode.ElideRight, 222) if len(found) == 1
+            else f"{len(found)} gambits fit here")
         self.offer.setVisible(bool(found))
 
     def _take_offer(self) -> None:
@@ -822,6 +834,7 @@ class Window(Pane):
         elif found:
             menu, see_all = QMenu(self), []
             menu.setStyle(_BigIcons())
+            menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # or the round corners sit in a box
             for gambit in found[:MOST_OFFERED]:
                 record = self.history.record(gambit)
                 action = menu.addAction(QIcon(thumbnail(gambit)),
