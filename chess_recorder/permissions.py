@@ -48,7 +48,10 @@ def forget_old_version() -> None:
         return
     for service, allowed in (("ScreenCapture", can_see_screen), ("Accessibility", can_use_mouse)):
         if not allowed():
-            subprocess.run(["tccutil", "reset", service, APP_ID], capture_output=True, timeout=10)
+            try:
+                subprocess.run(["tccutil", "reset", service, APP_ID], capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # the app must start all the same
 
 
 def restart() -> bool:

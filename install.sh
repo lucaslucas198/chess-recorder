@@ -30,7 +30,8 @@ main() {
   trap 'hdiutil detach -quiet "$work/disk" 2>/dev/null || true; rm -rf "$work"' EXIT
   printf '\n  \033[1;34m⌜   ⌝\033[0m\n  \033[1;34m  \033[0;1m♞  \033[0m   \033[1mChess Recorder\033[0m\n  \033[1;34m⌞   ⌟\033[0m\n\n'
   echo "Downloading…"
-  curl -fL --progress-bar -o "$work/app.dmg" "$url"
+  curl -fL --progress-bar -o "$work/app.dmg" "$url" ||
+    { echo "The download failed. Check your internet and run the same line again."; exit 1; }
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/disk" "$work/app.dmg"
 
   folder=/Applications

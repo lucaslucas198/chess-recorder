@@ -81,9 +81,9 @@ def main() -> None:
     try:
         install_stockfish()
     except (OSError, subprocess.CalledProcessError) as error:
-        print(f"Could not download Stockfish ({error}). Recording still works. For "
-              "suggestions, install it from https://stockfishchess.org/download/ and "
-              "choose it under More.")
+        print(f"Could not download Stockfish ({error}). Recording still works. Start "
+              "again to retry, or get it from https://stockfishchess.org/download/ and "
+              "press Choose Stockfish in the app.")
 
 
 if __name__ == "__main__":

@@ -379,7 +379,7 @@ class Window(Pane):
     def _toggle_more(self) -> None:
         opening = not self.extras.is_open
         total = self.history.total()
-        self.score.setText(f"{total.games} games to learn from: {total}" if total.games
+        self.score.setText(f"Your games: {total}" if total.games
                            else "I learn from your games as you play them.")
         self._name_corrections()
         self.extras.open(opening)
@@ -393,7 +393,8 @@ class Window(Pane):
     def _say(self, title: str, detail: str = "", piece: str = "", fix: str = "") -> None:
         if (title, detail, fix) != (self.title.text(), self.detail.text(), self.fix.text()):
             self.title.setText(title)
-            self.title.setStyleSheet("font-size: 17px;" if len(title) > 16 else "")
+            self.title.setStyleSheet("font-size: 15px;" if piece and len(title) > 17 else
+                                     "font-size: 17px;" if len(title) > 16 else "")
             self.detail.setText(detail)
             # Instructions need more room than a verdict.
             self.detail.setFixedHeight(20 if len(detail) < 29 else 38 if len(detail) < 52 else 72)
@@ -493,6 +494,9 @@ class Window(Pane):
     def _look_for_board(self) -> None:
         self.area, self.picked_by_hand = None, False
         self.controller.reset_view()
+        self._offer([])
+        self.opening.setToolTip("")
+        self.opening.hide()
         if permissions.can_see_screen():
             self._say("Open a chess board", "I'll find it by myself.", fix="Select it by hand")
         else:
@@ -664,7 +668,7 @@ class Window(Pane):
             self._step(now)
         except Exception as error:
             self._toggle(paused=True)
-            self._say("Something went wrong", str(error))
+            self._say("Something went wrong", f"Press Resume to try again. Reason: {error}")
 
     def _step(self, now: float) -> None:
         if self.area is None:
@@ -675,7 +679,7 @@ class Window(Pane):
             return
 
         changed = self.controller.tick(now)
-        if self.controller.lost and not self.picked_by_hand and now - self._last_search > REFIND_EVERY:
+        if self.controller.lost and now - self._last_search > REFIND_EVERY:
             if not self._follow_board():
                 return
         if changed:
@@ -700,7 +704,7 @@ class Window(Pane):
             man = c.tracker.board.piece_at(c.move.from_square)
             piece = man.symbol() if man else ""
         self._say(c.title, c.auto_problem or c.detail, piece,
-                  "" if c.engine else "Choose Stockfish")
+                  "" if c.engine and not c.engine.error else "Choose Stockfish")
         board = c.tracker.board
         self._offer([] if c.lost or not c.engine or board.turn != c.bottom
                     or self.plan.next(board)
@@ -716,6 +720,8 @@ class Window(Pane):
         """The page may have been scrolled or closed. False if the board is gone."""
         board = self._search()
         if board is None:
+            if self.picked_by_hand:
+                return True  # what the user chose stays until a board shows up
             over = self.controller.tracker.board.is_game_over() and self.controller.result
             self._look_for_board()
             if over:  # sites cover the board at the end; keep the good or bad news
@@ -766,6 +772,12 @@ class Window(Pane):
             self.auto.setChecked(False)
             self.controller.auto_problem = (f"Allow Accessibility for {permissions.WHO}, "
                                             "then switch it on again.")
+            if self.area is None and not self.paused:  # no board yet that could show it
+                self._say(self.title.text(), self.controller.auto_problem, fix=self.fix.text())
+            return
+        if on and self.paused:  # whoever switches it on wants to go on
+            self._toggle(paused=False)
+            self.auto.setChecked(True)
             return
         self.options.auto_move = on
         self.pace_row.open(on)
@@ -788,7 +800,10 @@ class Window(Pane):
         window.activateWindow()
 
     def _gambits_closed(self) -> None:
-        self._say("Reading the board…")
+        if self.area is None and not self.paused:
+            self._look_for_board()
+        else:
+            self._say("Paused" if self.paused else "Reading the board…")
         self._step_back()
 
     def _offer(self, found: List[Gambit]) -> None:
@@ -857,6 +872,8 @@ class Window(Pane):
         if not path:
             return
         self.engine_path = path
+        if self.controller.engine:
+            self.controller.engine.close()
         self.controller.engine = Engine(path)
         self._apply_strength()
         self._save_settings()

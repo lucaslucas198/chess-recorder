@@ -335,3 +335,39 @@ def test_the_corrections_say_what_is_right(window, run):
     assert window.turn.text() == "It's my turn"
     window._wrong_side()
     assert window.side.text() == "I play White"
+
+
+def test_closing_the_gambits_says_what_really_happens(window):
+    window._open_gambits()
+    window.gambit_window.close()  # no board was found yet
+    assert window.title.text() == "Open a chess board"
+    window._toggle(paused=True)
+    window._open_gambits()
+    window.gambit_window.close()
+    assert window.title.text() == "Paused"
+
+
+def test_auto_play_goes_on_after_a_pause(window):
+    window._toggle(paused=True)
+    window.auto.setChecked(True)
+    assert not window.paused and window.auto.isChecked() and window.options.auto_move
+
+
+def test_old_hints_go_with_the_board(window):
+    window.opening.setText("King's Pawn Game")
+    window.opening.show()
+    window._look_for_board()
+    assert window.opening.isHidden() and window.offer.isHidden()
+
+
+def test_a_board_chosen_by_hand_is_followed_when_it_is_gone(window, monkeypatch):
+    window.area, window.picked_by_hand = app.QRectF(0, 0, 400, 400), True
+    monkeypatch.setattr(window, "_search", lambda: None)
+    assert window._follow_board() and window.area is not None  # nothing better yet: it stays
+
+
+def test_auto_play_without_permission_says_so_before_a_board_is_found(window, monkeypatch):
+    monkeypatch.setattr(app.permissions, "can_use_mouse", lambda ask=False: False)
+    window._look_for_board()
+    window.auto.setChecked(True)
+    assert not window.auto.isChecked() and "Accessibility" in window.detail.text()

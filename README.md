@@ -116,7 +116,7 @@ in the Mac's menu bar has Auto-play, Pause and Quit close at hand.
 | Problem | What to do |
 | --- | --- |
 | No board found | Press **Select it by hand** and drag a square around the board. |
-| "One permission" although it is switched on | Quit the app and open it again. If that doesn't help, run the install line again. |
+| It asks for a permission that is already on | Quit the app and open it again. If that doesn't help, run the install line again. |
 | "Can't read the board" | Unusual pieces. Open a new game once and it learns them. |
 | Arrow for the wrong color | Can happen if you start in an endgame. **More > I play White** (or Black). |
 | It thinks it's the wrong turn | **More > It's my turn** (or their turn). The next move also corrects it. |
@@ -129,7 +129,7 @@ It works with boards seen straight from above, not tilted 3D boards or photos,
 and not with pieces that look the same for both colors.
 
 **Privacy:** everything happens on your computer. The app itself never goes
-online. Your games are in `~/Library/Application Support/Chess Recorder`.
+online. On a Mac your games are in `~/Library/Application Support/Chess Recorder`.
 
 **Uninstall:** move Chess Recorder from Applications to the Trash, and that folder too.
 

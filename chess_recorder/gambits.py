@@ -259,9 +259,9 @@ class GambitWindow(Pane):
         self.gambit, self._ply = gambit, 0
         self.name.setText(gambit.name)
         facts = f"You play {'White' if gambit.white else 'Black'}"
-        if gambit.rating:
+        if gambit.rating:  # + 0 turns -0.0 into 0.0
             facts += (f" &nbsp;·&nbsp; <span style='color:{RATING_COLOURS[gambit.rating]}'>"
-                      f"{gambit.rating}</span> ({gambit.score:+.1f})")
+                      f"{gambit.rating}</span> ({gambit.score + 0:+.1f})")
         self.facts.setText(facts)
         self.facts.setToolTip("Stockfish's score for you once the gambit is played, in pawns.")
         self.idea.setText(gambit.idea)
