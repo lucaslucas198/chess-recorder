@@ -38,8 +38,9 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-1.5.0 and 1.5.1 brought: a mouse that lets go, Esc, a Speed that is kept, updates that come by themselves, and
-"Match them" playing 100 points above the opponent.
+1.5.1 is out (1.5.0 never was). It brought: a mouse that lets go, Esc, a Speed that is kept, "Match
+them" playing 100 points above the opponent, and updates that come by themselves. A test Mac with
+macOS 15 updated itself and kept the signature. Only for Apple silicon: the user dropped Intel Macs.
 
 Still open:
 
