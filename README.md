@@ -67,7 +67,8 @@ On Windows type `py run.py`. On Linux it needs X11, not Wayland.
 
 1. Press **Start**, or any key. Esc closes the app.
 2. Open a chess board. When it is your turn, a frame shows the piece to move, and
-   an arrow leads to its square. Your pieces are the ones at the bottom.
+   an arrow leads to its square. A knight's arrow turns a corner. Your pieces are the ones
+   at the bottom.
 3. Play the move. The arrow stays until you have.
 
 **Auto-play** makes the moves with your mouse. Move the mouse to take over. Set its

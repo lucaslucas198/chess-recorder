@@ -31,18 +31,18 @@ class Site:
             self.drawn, self.picture = key, draw(self.board, self.bottom, side=384)
         image = self.picture.copy()
         if self.arrow:
-            covered = arrow_mask(*self.arrow)
+            covered = arrow_mask(*self.arrow, self.takes)
             image[covered] = (255, 140, 20)
         if self.popup:
             x, y, wide, high = (int(n * 48) for n in self.popup)
             image[y:y + high, x:x + wide] = (38, 36, 33)
         return image
 
-    def show_arrow(self, start, end, gambit):
-        self.gambit = gambit
+    def show_arrow(self, start, end, gambit, takes):
+        self.gambit, self.takes = gambit, takes
         self.arrow = (start, end)
         self.shown.append(self.arrow)
-        return arrow_mask(start, end)
+        return arrow_mask(start, end, takes)
 
     def hide_arrow(self):
         self.arrow = None
@@ -128,6 +128,21 @@ def test_a_better_move_replaces_the_arrow(make):
     controller.engine.look = lambda _board: better
     clock.run(1)
     assert site.shown == [((0, 6), (0, 5)), ((6, 7), (5, 5))]
+
+
+def test_the_arrow_knows_whether_it_takes_a_piece(make):
+    site = Site()
+    controller, clock = make(site)
+    for move, takes in (("e2e4", False), ("e4d5", True)):
+        best = Analysis(chess.Move.from_uci(move), 0.6, "1.1", True)
+        controller.engine.look = lambda board, best=best: best if best.move in board.legal_moves else None
+        clock.run(0.6)
+        assert site.arrow and site.takes == takes
+        site.board.push_uci(move)
+        clock.run(0.6)
+        if not takes:
+            site.board.push_san("d5")
+            clock.run(0.6)
 
 
 def test_new_game_as_black_after_one_as_white(make):

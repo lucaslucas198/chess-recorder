@@ -38,8 +38,9 @@ class Options:
 
 
 class View(Protocol):
-    # `gambit` arrows look different. Returns the pixels the arrow covers.
-    def show_arrow(self, start: Cell, end: Cell, gambit: bool) -> np.ndarray: ...
+    # `gambit` arrows look different, and none covers a piece it takes. Returns the
+    # pixels the arrow covers.
+    def show_arrow(self, start: Cell, end: Cell, gambit: bool, takes: bool) -> np.ndarray: ...
     def hide_arrow(self) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
@@ -415,7 +416,8 @@ class Controller:
 
     def _show_arrow(self, move: chess.Move, gambit: bool, now: float) -> None:
         covered = self.view.show_arrow(
-            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom), gambit
+            cell_of(move.from_square, self.bottom), cell_of(move.to_square, self.bottom), gambit,
+            self.tracker.board.piece_at(move.to_square) is not None,
         )
         # The old arrow may still be on screen for a moment.
         self._covered = covered if self._covered is None else covered | self._covered

@@ -104,9 +104,9 @@ class ScreenView:
         self.result.setGeometry(board)
         self.bar.place(board, screen)
 
-    def show_arrow(self, start, end, gambit: bool) -> np.ndarray:
-        self.arrow.show_arrow(start, end, gambit)
-        return arrow_mask(start, end)
+    def show_arrow(self, start, end, gambit: bool, takes: bool) -> np.ndarray:
+        self.arrow.show_arrow(start, end, gambit, takes)
+        return arrow_mask(start, end, takes)
 
     def hide_arrow(self) -> None:
         self.arrow.fade_out()

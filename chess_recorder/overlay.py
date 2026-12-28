@@ -2,48 +2,84 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, NamedTuple, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
-    QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen,
+    QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
 )
 from PySide6.QtWidgets import QWidget
 
 from .vision import CELL
 
 Cell = Tuple[int, int]
-BLUE = QColor(30, 124, 255)  # Stockfish's move
-GOLD = QColor(255, 122, 0)  # a gambit's move
-DRAW_MS = 460  # a frame closes around the piece, the arrow grows, the target lights up
-FADE_MS = 140
+BLUE = QColor(47, 120, 234)  # Stockfish's move
+GOLD = QColor(240, 127, 28)  # a gambit's move
+DRAW_MS = 400  # a frame appears around the piece, and the arrow grows out of it
+FADE_MS = 160
+FRAMED_AT, ARROW_AT = 0.4, 0.2  # when the frame is there, and when the arrow sets out
 # Sizes are in squares. Nothing is drawn on the piece that moves or the one it takes.
 FRAME = 0.055  # the line around the piece's square
 ROUND = 0.15  # its corners
-GLOW = 0.05  # how far it shines inwards
-CORNER = 0.13  # the marks in the corners of the target, without the bend
-SHAFT = 0.105
-HEAD_WIDTH = 0.33
-HEAD_LENGTH = 0.27
-TAIL_GAP = 0.56  # from the middle of the piece's square to the arrow
-TIP_GAP = 0.32  # and from the arrow to the middle of the target
+SHAFT = 0.12
+HEAD_WIDTH, HEAD_LENGTH = 0.38, 0.31
+BEND = 0.2  # the corner in a knight's arrow
+NOTCH = 0.06  # how far the back of the head is cut in
+SOFT = 0.09  # rounds the corners of the arrow
+TAIL_GAP, CORNER_GAP = 0.49, 0.44  # from the middle of the piece to its frame
+TIP_GAP = 0.36  # from the arrow to the middle of a piece it takes; else it goes all the way
 
 
 def _towards(a: QPointF, b: QPointF, distance: float) -> QPointF:
     return a + (b - a) * (distance / math.hypot(b.x() - a.x(), b.y() - a.y()))
 
 
-def _line(unit: float, start: Cell, end: Cell) -> Tuple[QPointF, QPointF]:
-    """Where the arrow begins and where its tip ends up."""
+def _route(unit: float, start: Cell, end: Cell, takes: bool) -> List[QPointF]:
+    """The points the arrow goes through, from the frame to where its tip ends up.
+    A knight's arrow goes two squares straight on and then turns the corner."""
     a = QPointF((start[0] + 0.5) * unit, (start[1] + 0.5) * unit)
     b = QPointF((end[0] + 0.5) * unit, (end[1] + 0.5) * unit)
     dx, dy = abs(end[0] - start[0]), abs(end[1] - start[1])
-    slant = math.hypot(dx, dy) / max(dx, dy)  # the edge is further away at an angle
-    whole = math.hypot(dx, dy)
-    reach = max(whole - TIP_GAP * slant, 0.48 * slant + HEAD_LENGTH)  # the next square is close
-    return _towards(a, b, TAIL_GAP * slant * unit), _towards(a, b, reach * unit)
+    slant = math.sqrt(2) if dx == dy else 1.0  # the edge is further away at an angle
+    tail = (CORNER_GAP if dx == dy else TAIL_GAP) * slant
+    if {dx, dy} == {1, 2}:
+        corner = QPointF(b.x(), a.y()) if dx > dy else QPointF(a.x(), b.y())
+        before, after = _towards(corner, a, BEND * unit), _towards(corner, b, BEND * unit)
+        middle = before + after - corner  # of the circle the bend is a quarter of
+        turns = [math.pi / 2 * step / 12 for step in range(13)]
+        bend = [middle + (corner - after) * math.cos(t) + (corner - before) * math.sin(t)
+                for t in turns]
+        tip = _towards(b, corner, TIP_GAP * unit) if takes else b
+        return [_towards(a, corner, tail * unit), *bend, tip]
+    reach = max(dx, dy) * slant
+    if takes:  # a piece on the very next square leaves room for a short head only
+        reach = max(reach - TIP_GAP * slant, tail + 0.8 * HEAD_LENGTH)
+    return [_towards(a, b, tail * unit), _towards(a, b, reach * unit)]
+
+
+def _first(points: List[QPointF], length: float) -> List[QPointF]:
+    """The beginning of a line through these points."""
+    passed = points[:1]
+    for a, b in zip(points, points[1:]):
+        step = math.hypot(b.x() - a.x(), b.y() - a.y())
+        if step >= length:
+            return passed + [_towards(a, b, length)]
+        passed.append(b)
+        length -= step
+    return passed
+
+
+def _length(points: List[QPointF]) -> float:
+    return sum(math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(points, points[1:]))
+
+
+def _through(points: List[QPointF]) -> QPainterPath:
+    path = QPainterPath(points[0])
+    for point in points[1:]:
+        path.lineTo(point)
+    return path
 
 
 def _stroke(path: QPainterPath, width: float) -> QPainterPath:
@@ -54,28 +90,27 @@ def _stroke(path: QPainterPath, width: float) -> QPainterPath:
     return stroker.createStroke(path)
 
 
-def _arrow_shape(unit: float, tail: QPointF, tip: QPointF) -> QPainterPath:
-    along = _towards(QPointF(0, 0), tip - tail, 1)
-    across = QPointF(-along.y(), along.x()) * (HEAD_WIDTH / 2 * unit)
-    neck = tip - along * (HEAD_LENGTH * unit)
-    head = QPainterPath(tip)
-    head.lineTo(neck + across)
-    head.lineTo(neck + along * (0.05 * unit))
-    head.lineTo(neck - across)
+def _arrow_shape(unit: float, points: List[QPointF]) -> QPainterPath:
+    length, tip = _length(points), points[-1]
+    size = min(1.0, length / (HEAD_LENGTH * unit))  # a short arrow has a small head
+    neck = _first(points, max(0.0, length - HEAD_LENGTH * unit))[-1]
+    along = _towards(QPointF(0, 0), tip - neck, unit)  # so the head turns with the bend
+    across = QPointF(-along.y(), along.x())
+    back, wide = tip - along * (HEAD_LENGTH * size), across * (HEAD_WIDTH / 2 * size - SOFT / 2)
+    head = _through([tip - along * (SOFT / 2), back + wide,
+                     back + along * (NOTCH * size), back - wide])
     head.closeSubpath()
-    head = head.united(_stroke(head, 0.05 * unit))  # softens the corners
-    shaft = neck + along * (0.08 * unit)
-    if QPointF.dotProduct(shaft - tail, along) <= SHAFT * unit:
-        return head  # to the next square: the head alone fills the gap
-    path = QPainterPath(tail + along * (SHAFT / 2 * unit))
-    path.lineTo(shaft)
-    return _stroke(path, SHAFT * unit).united(head).simplified()
+    shape = head.united(_stroke(head, SOFT * unit))
+    if size == 1.0:
+        shaft = _first(points, length - (HEAD_LENGTH - NOTCH) * unit)
+        shape = shape.united(_stroke(_through(shaft), SHAFT * unit))
+    return shape
 
 
 def _part(progress: float, begin: float, finish: float) -> float:
     """How far one stage of the animation is, eased, from 0 to 1."""
     t = min(1.0, max(0.0, (progress - begin) / (finish - begin)))
-    return t * t * (3 - 2 * t)
+    return t * t * t * (t * (6 * t - 15) + 10)  # no jerk at either end
 
 
 def _square(unit: float, cell: Cell, inset: float) -> QRectF:
@@ -83,96 +118,31 @@ def _square(unit: float, cell: Cell, inset: float) -> QRectF:
                   (1 - 2 * inset) * unit, (1 - 2 * inset) * unit)
 
 
-def _frame(unit: float, cell: Cell, away_from: Cell, closed: float) -> QPainterPath:
-    """The rounded square. It is drawn from behind the piece, both ways round,
-    until the ends meet where the arrow starts."""
-    ring = QPainterPath()
-    inset = FRAME / 2 + 0.01
-    ring.addRoundedRect(_square(unit, cell, inset), ROUND * unit, ROUND * unit)
-    if closed >= 1:
-        return ring
-    behind = QPointF((cell[0] + 0.5) * unit, (cell[1] + 0.5) * unit) - QPointF(
-        away_from[0] - cell[0], away_from[1] - cell[1]) * unit
-    points = [ring.pointAtPercent(i / 120) for i in range(120)]
-    first = min(range(120), key=lambda i: (points[i] - behind).manhattanLength())
-    reach = round(60 * closed)
-    part = QPainterPath(points[(first - reach) % 120])
-    for i in range(first - reach + 1, first + reach + 1):
-        part.lineTo(points[i % 120])
-    return part
-
-
-def _corners(unit: float, cell: Cell, start: Cell, grown: float) -> QPainterPath:
-    """Marks in the corners. An arrow that comes in through a corner takes its place."""
-    dx, dy = start[0] - cell[0], start[1] - cell[1]
-    taken = (1 if dx < 0 else -1, 1 if dy < 0 else -1) if abs(dx) == abs(dy) else None
-    box = _square(unit, cell, FRAME / 2 + 0.01)
-    bend, arm = ROUND * unit, CORNER * unit * grown
-    marks = QPainterPath()
-    for x, right in ((box.left(), 1), (box.right(), -1)):
-        for y, down in ((box.top(), 1), (box.bottom(), -1)):
-            if (right, down) == taken:
-                continue
-            marks.moveTo(x, y + down * (bend + arm))
-            marks.lineTo(x, y + down * bend)
-            marks.quadTo(x, y, x + right * bend, y)
-            marks.lineTo(x + right * (bend + arm), y)
-    return marks
-
-
-def _shine(painter: QPainter, unit: float, path: QPainterPath, colour: QColor, seen: float) -> None:
-    """A line with a soft light around it."""
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for width, strength in ((FRAME + 2 * GLOW, 0.16), (FRAME + GLOW, 0.24), (FRAME, 1.0)):
-        light = QColor(colour)
-        light.setAlphaF(strength * seen)
-        painter.setPen(QPen(light, width * unit, Qt.PenStyle.SolidLine,
-                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.drawPath(path)
-
-
 def paint_arrow(
     painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
-    colour: QColor = BLUE,
+    colour: QColor = BLUE, takes: bool = True, framed: bool = False,
 ) -> None:
+    """A frame around the piece and an arrow out of it, in one flat colour.
+    `takes`: there is a piece on the target. `framed`: the frame is already there."""
     unit = side / 8
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    closed, grown, landed = (_part(progress, *stage) for stage in
-                             ((0, 0.45), (0.3, 0.85), (0.7, 1)))
     painter.save()
-    painter.setClipRect(_square(unit, start, 0))
-    _shine(painter, unit, _frame(unit, start, end, closed), colour, min(1.0, closed * 3))
-    if landed:
-        painter.setClipRect(_square(unit, end, 0))
-        _shine(painter, unit, _corners(unit, end, start, landed), colour, landed)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    seen = painter.opacity()
+    grown = _part(progress, ARROW_AT, 1)
+    if grown:
+        route = _route(unit, start, end, takes)
+        length = _length(route)
+        begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
+        painter.setOpacity(seen * _part(progress, ARROW_AT, 0.5))
+        painter.fillPath(_arrow_shape(unit, _first(route, begin + (length - begin) * grown)), colour)
+    painter.setOpacity(seen * (1.0 if framed else _part(progress, 0, FRAMED_AT)))
+    painter.setPen(QPen(colour, FRAME * unit))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(_square(unit, start, FRAME / 2 + 0.01), ROUND * unit, ROUND * unit)
     painter.restore()
-    if grown == 0:
-        return
-
-    tail, tip = _line(unit, start, end)
-    along = _towards(QPointF(0, 0), tip - tail, 1)
-    length = QPointF.dotProduct(tip - tail, along)
-    begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
-    now = tail + along * (begin + (length - begin) * grown)
-    shape = _arrow_shape(unit, tail, now)
-    fade = QLinearGradient(tail, now)  # it grows out of the frame
-    edge = QLinearGradient(tail, now)
-    far = length > 2 * HEAD_LENGTH * unit
-    for at, strength in ((0.0, 0.45 if far else 1.0), (0.5, 0.9 if far else 1.0), (1.0, 1.0)):
-        ink, white = QColor(colour), QColor(255, 255, 255)
-        ink.setAlphaF(strength)
-        white.setAlphaF(0.75 * strength)
-        fade.setColorAt(at, ink)
-        edge.setColorAt(at, white)
-    painter.setOpacity(painter.opacity() * _part(progress, 0.3, 0.5))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(edge)  # a hairline keeps it clear of dark squares
-    painter.drawPath(_stroke(shape, 0.036 * unit).subtracted(shape))
-    painter.setBrush(fade)
-    painter.drawPath(shape)
 
 
-def arrow_mask(start: Cell, end: Cell) -> np.ndarray:
+def arrow_mask(start: Cell, end: Cell, takes: bool = True) -> np.ndarray:
     """Pixels the arrow may cover, on a board scaled to 8*CELL. True = covered.
 
     Includes the whole lane the head passes through while the arrow grows.
@@ -181,12 +151,10 @@ def arrow_mask(start: Cell, end: Cell) -> np.ndarray:
     image = QImage(side, side, QImage.Format.Format_ARGB32)
     image.fill(0)
     painter = QPainter(image)
-    paint_arrow(painter, side, start, end)
-    tail, tip = _line(CELL, start, end)
-    lane = QPainterPath(tail)
-    lane.lineTo(_towards(tail, tip, max(HEAD_LENGTH * CELL, math.hypot(
-        tip.x() - tail.x(), tip.y() - tail.y())) - HEAD_WIDTH / 2 * CELL))
-    painter.fillPath(_stroke(lane, (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
+    paint_arrow(painter, side, start, end, takes=takes)
+    route = _route(CELL, start, end, takes)
+    lane = _first(route, max(HEAD_LENGTH * CELL, _length(route)) - HEAD_WIDTH / 2 * CELL)
+    painter.fillPath(_stroke(_through(lane), (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
     painter.end()
     pixels = np.frombuffer(image.constBits(), np.uint8).reshape(side, image.bytesPerLine() // 4, 4)
     covered = (pixels[:, :side, 3] > 0).astype(np.uint8)
@@ -227,6 +195,8 @@ class _Drawn(NamedTuple):
     start: Cell
     end: Cell
     colour: QColor
+    takes: bool
+    framed: bool  # the frame was there already
 
 
 class ArrowOverlay(_Glass):
@@ -245,11 +215,18 @@ class ArrowOverlay(_Glass):
         self._fade.valueChanged.connect(lambda _value: self.update())
         self._fade.finished.connect(self._gone)
 
-    def show_arrow(self, start: Cell, end: Cell, gambit: bool = False) -> None:
+    def show_arrow(self, start: Cell, end: Cell, gambit: bool = False,
+                   takes: bool = True) -> None:
+        colour, old = GOLD if gambit else BLUE, self.current
+        # Another move with the same piece: its frame stays and only the arrow turns.
+        framed = (old is not None and (old.start, old.colour) == (start, colour)
+                  and (old.framed or float(self._motion.currentValue() or 0.0) >= FRAMED_AT))
         self.fade_out()  # an older arrow melts away while the new one is drawn
-        self.current = _Drawn(start, end, GOLD if gambit else BLUE)
+        self.current = _Drawn(start, end, colour, takes, framed)
         self._motion.stop()
         self._motion.start()
+        if framed:
+            self._motion.setCurrentTime(round(ARROW_AT * DRAW_MS))
         if not self.isVisible():
             self.show()
 
@@ -272,12 +249,13 @@ class ArrowOverlay(_Glass):
             old, drawn = self._leaving
             painter.save()
             painter.setOpacity(float(self._fade.currentValue()))
-            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colour)
+            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colour,
+                        old.takes, old.framed)
             painter.restore()
         if self.current:
             new = self.current
             paint_arrow(painter, self.width(), new.start, new.end,
-                        float(self._motion.currentValue() or 0.0), new.colour)
+                        float(self._motion.currentValue() or 0.0), new.colour, new.takes, new.framed)
 
 
 class EvalBar(_Glass):

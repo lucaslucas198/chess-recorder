@@ -65,7 +65,7 @@ def test_the_icon_follows_the_game(window, run, faces):  # noqa: F811
     assert faces == []  # no move yet, so it stays the logo
     c = window.controller
     c.move = chess.Move.from_uci("g1f3")
-    window.view.show_arrow((6, 7), (5, 5), False)
+    window.view.show_arrow((6, 7), (5, 5), False, takes=False)
     run(0.5)
     assert faces == [(chess.Piece.from_symbol("N"), "f3", False)]
     window.view.hide_arrow()
