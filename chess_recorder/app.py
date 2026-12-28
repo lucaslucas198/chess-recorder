@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, focus, permissions, store
-from .controller import Controller, Options
+from .controller import LEAST_MOUSE, Controller, Options
 from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
@@ -34,6 +34,7 @@ from .rating import RatingReader, strips
 from .screen import Capture, Escape, Mouse, MouseClicked, MouseTaken, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
+from .updates import Updates
 from .vision import Rect, find_board, same
 from .welcome import Welcome
 from .widgets import Dial, Fold, Row, Segments, Switch
@@ -185,6 +186,7 @@ class Window(Pane):
         self._face: tuple = ()  # what the icon in the Dock or taskbar shows
         self._last_face = float("-inf")
         self.tray: Optional[QSystemTrayIcon] = None
+        self.updates = Updates()
         self._pointer = QCursor.pos()
         self._hand_moved = float("-inf")  # when the user last moved the mouse
         self._moving: Optional["Future[Optional[bool]]"] = None  # the move being played
@@ -376,6 +378,10 @@ class Window(Pane):
         self.turn = button("", self._wrong_turn, "soft")
         below.addLayout(row(self.side, self.turn))
         below.addWidget(self.select)
+        self.update_button = button("", self._update_now, "soft")
+        self.update_button.setToolTip("Or just close the app: the new version is there next time.")
+        self.update_button.hide()
+        below.addWidget(self.update_button)
         self.extras = Fold(extras)
 
         layout = QVBoxLayout(self)
@@ -399,6 +405,16 @@ class Window(Pane):
         self._name_corrections()
         self.extras.open(opening)
         self.more.setText("Less" if opening else "More")
+
+    def _offer_update(self) -> None:
+        text = f"Restart to update to {self.updates.ready}" if self.updates.ready else ""
+        if text != self.update_button.text():
+            self.update_button.setText(text)
+            self.update_button.setVisible(bool(text))
+
+    def _update_now(self) -> None:
+        self.updates.reopen = True
+        self.close()
 
     def _name_corrections(self) -> None:
         c = self.controller
@@ -691,6 +707,7 @@ class Window(Pane):
         if now - self._last_focus > FOCUS_EVERY:
             self._last_focus = now
             focus.remember()
+            self._offer_update()
         picking = self.gambit_window is not None and self.gambit_window.isVisible()
         if now < self._leave_until and not (picking or QApplication.activePopupWidget()
                                             or QApplication.activeModalWidget()):
@@ -804,8 +821,8 @@ class Window(Pane):
         def point(cell):
             return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
+        until = time.monotonic() + seconds
         was_in_front = self._give_front(from_anyone=True)
-        self.mouse.set_time(seconds)
 
         def stopped() -> bool:
             return self.paused or self.area is not area or not self.options.auto_move
@@ -816,6 +833,7 @@ class Window(Pane):
                 time.sleep(0.25)  # until the browser is really in front
             if stopped():
                 return False
+            self.mouse.set_time(max(LEAST_MOUSE, until - time.monotonic()))
             try:
                 self.mouse.play(point(start), point(end), promotion and point(promotion), drag,
                                 stopped)
@@ -851,6 +869,7 @@ class Window(Pane):
         self.auto_text.setVisible(on)
         self._escape.watch(on)
         self._set_tick()
+        focus.stay_awake(on)
         if on:
             self.controller.auto_problem = ""
             self._step_back()
@@ -1009,6 +1028,8 @@ def main() -> int:
         window = Window()  # loaded first, so that the menu never stutters
         if window.controller.engine:  # also when only the menu was open
             app.aboutToQuit.connect(window.controller.engine.close)
+        window.updates.start()
+        app.aboutToQuit.connect(window.updates.finish)
         windows.extend((window, Menu(window.place, window.begin)))
         windows[-1].begin()
 

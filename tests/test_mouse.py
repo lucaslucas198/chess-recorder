@@ -43,7 +43,7 @@ class Pointer:
 def mouse(monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(screen.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(screen.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s + 1e-6))
+    monkeypatch.setattr(screen.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + max(s, 1e-4)))
     monkeypatch.setattr(screen, "button_down", lambda: False)
     hands = Mouse.__new__(Mouse)
     hands._button, hands._mouse, hands.clock = "left", Pointer(), clock
@@ -121,3 +121,16 @@ def test_the_move_is_done_in_the_time_it_is_given(mouse, seconds):
     mouse._mouse.release = lambda b: (release(b), ends.append(mouse.clock[0]))
     mouse.play(START, END, None, False)
     assert abs(ends[-1] - seconds) < 0.035
+
+
+def test_a_computer_that_sleeps_too_long_does_not_make_it_slow(mouse, monkeypatch):
+    clock = mouse.clock
+    monkeypatch.setattr(screen.time, "sleep",
+                        lambda s: clock.__setitem__(0, clock[0] + (s + 0.025 if s else 1e-4)))
+    for seconds in (0.13, 0.45, 1.35):
+        mouse.set_time(seconds)
+        ends, release = [], Pointer.release
+        mouse._mouse.release = lambda b: (release(mouse._mouse, b), ends.append(clock[0]))
+        begin = clock[0]
+        mouse.play(START, END, None, False)
+        assert abs(ends[1] - begin - seconds) < 0.08

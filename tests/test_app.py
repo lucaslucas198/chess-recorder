@@ -522,3 +522,14 @@ def test_a_click_during_a_move_switches_auto_play_off(window):
     window.area = None
     window._tick()
     assert not window.auto.isChecked()
+
+
+def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch):
+    window._offer_update()
+    assert window.update_button.isHidden()
+    window.updates.ready = "9.9"
+    window._offer_update()
+    assert not window.update_button.isHidden() and "9.9" in window.update_button.text()
+    monkeypatch.setattr(window, "close", lambda: None)
+    window.update_button.click()
+    assert window.updates.reopen

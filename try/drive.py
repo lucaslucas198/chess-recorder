@@ -82,7 +82,8 @@ if "black" in sys.argv:
 elif "speed" in sys.argv:
     # how long from their piece landing to our move, at several speeds
     play_=w.controller.play; engine=w.controller.engine
-    def timed_play(*a): print(t(),"PLAY in",round(a[4],3),"thought",round(engine.think_time,3),flush=True); return play_(*a)
+    def timed_play(*a):
+        b=time.perf_counter(); r=play_(*a); print(f"{time.time():.3f} PLAY in",round(a[4],3),"thought",round(engine.think_time,3),"handed over in %.3f"%(time.perf_counter()-b),flush=True); return r
     w.controller.play=timed_play
     def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s)
     at(2000,lambda:(speed(.3),w.auto.setChecked(True)))
