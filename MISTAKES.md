@@ -2,6 +2,13 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **A release stopped because the tests crashed on a Mac.** The glass code had gone to `main` with
+  `[skip ci]`, and the tests had only run on Linux. Offscreen Qt has no real Mac window, and asking
+  for one crashed. Rule: run a change that calls into macOS on a Mac (a `try-` branch) before it
+  goes to `main`.
+- **Two sessions worked on the same files at once.** One nearly released the other's half-finished
+  look. Rule: before pushing, fetch and look at what is new; if another session is at work, ask the
+  user which one finishes.
 - **Glass made the window busier.** Outlines and shading on every button, and extra lines of text,
   took away the clean look the user liked. Rule: a new look may not add outlines, shading or words;
   put a picture of the released window beside the new one, and show the user before a release.
