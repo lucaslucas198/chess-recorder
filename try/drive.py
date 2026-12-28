@@ -36,9 +36,9 @@ at(3500,lambda:(frames(),print(t(),"MAIN visible",w.isVisible(),"menu",menu.isVi
 LATER[0]=3200
 o=w.view.show_arrow; h=w.view.hide_arrow
 def show(*a): print(t(),"APP arrow",a,flush=True); return o(*a)
-def hide():
+def hide(*a):
     if w.view.arrow.current: print(t(),"APP arrow hidden",flush=True)
-    h()
+    h(*a)
 r_=w.view.show_result
 def result(*a): print(t(),"RESULT",a,flush=True); r_(*a); at(900,lambda:shot("win1")); at(1700,lambda:shot("win2")); at(5000,lambda:(log("after the end"),shot("win3"),w._open_gambits())); at(6500,lambda:(shot("a5"),w.gambit_window.close())); at(7500,lambda:(log("closed"),w.close()))
 w.view.show_result=result
@@ -79,6 +79,15 @@ gambit_key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
     at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
+elif "speed" in sys.argv:
+    # how long from their piece landing to our move, at several speeds
+    play_=w.controller.play; engine=w.controller.engine
+    def timed_play(*a): print(t(),"PLAY in",round(a[4],3),"thought",round(engine.think_time,3),flush=True); return play_(*a)
+    w.controller.play=timed_play
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s)
+    at(2000,lambda:(speed(.3),w.auto.setChecked(True)))
+    for k,s in ((14000,.5),(22000,1.0),(32000,2.0)): at(k,lambda s=s:speed(s))
+    at(43000,lambda:(log("after the speeds"),w.close()))
 elif "hand" in sys.argv:
     # someone wants to switch it off in the middle of a move: another process pulls at the mouse
     import subprocess

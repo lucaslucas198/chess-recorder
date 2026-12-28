@@ -9,7 +9,7 @@ BLACK = "black" in sys.argv
 LOSE = "lose" in sys.argv
 if LOSE: REPLY = {"f3": "e5", "g4": "Qh4#"}
 if BLACK: due = time.time() + 9
-def log(*a): print(f"{time.time():.2f} SITE", *a, flush=True)
+def log(*a): print(f"{time.time():.3f} SITE", *a, flush=True)
 
 PAGE = """<!doctype html><title>Chess</title><style>
 body{margin:0;background:#302e2b;font:600 14px sans-serif;color:#fff;user-select:none}
@@ -29,7 +29,7 @@ function draw(s){if(s.v===v)return;v=s.v;b.innerHTML='';at={};
   const dark=((q%8)+(q>>3))%2==0,hot=s.last.includes(q)||q===s.sel;e.style.background=hot?(dark?'#b9ca43':'#f5f682'):(dark?'#739552':'#ebecd0');b.append(e)}
  for(const q of s.dots){const e=document.createElement('div');e.className='d';const[x,y]=xy(q);e.style.transform=`translate(${x}px,${y}px)`;b.append(e)}
  for(const[q,k]of Object.entries(s.men)){const e=document.createElement('img');e.className='p';e.src='/'+k+'.svg';const moved=s.anim&&+q===s.last[1];
-  const put=z=>{const[x,y]=xy(z);e.style.transform=`translate(${x}px,${y}px)`};put(moved?s.last[0]:+q);b.append(e);at[q]=e;if(moved)requestAnimationFrame(()=>requestAnimationFrame(()=>put(+q)))}
+  const put=z=>{const[x,y]=xy(z);e.style.transform=`translate(${x}px,${y}px)`};put(moved?s.last[0]:+q);b.append(e);at[q]=e;if(moved){requestAnimationFrame(()=>requestAnimationFrame(()=>put(+q)));if(s.reply)e.addEventListener('transitionend',()=>fetch('/landed',{method:'POST',body:'{}'}))}}
  if(s.over)setTimeout(()=>document.getElementById('m').style.display='block',POPUP)}
 addEventListener('mousedown',e=>{const q=sq(e);const r=b.getBoundingClientRect(),inside=e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom;
  drag=inside&&at[q]?[q,at[q],e.clientX,e.clientY]:null;say('/press',{q:inside?q:-1,f:document.hasFocus()})});
@@ -52,7 +52,7 @@ def state():
             log("reply", B.san(m)); B.push(m); version += 1; anim = True
     last = [B.peek().from_square, B.peek().to_square] if B.move_stack else []
     return dict(v=version, men={q: ("w" if p.color else "b") + p.symbol().upper() for q, p in B.piece_map().items()},
-                last=last, sel=sel, anim=anim, over=B.is_game_over(),
+                last=last, sel=sel, anim=anim, reply=anim and due is None, over=B.is_game_over(),
                 dots=[m.to_square for m in B.legal_moves if m.from_square == sel] if sel is not None else [])
 def go(q, slide):
     global sel, due, version, anim
@@ -73,6 +73,7 @@ class H(BaseHTTPRequestHandler):
         global sel, version, anim
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/focus": log("FOCUS", d["f"])
+        elif self.path == "/landed": log("landed")
         else:
             q = d["q"]; log(self.path[1:], chess.square_name(q) if q >= 0 else "page", d.get("f", ""))
             if q >= 0 and not (sel is not None and q != sel and go(q, self.path == "/press")) and self.path == "/press":

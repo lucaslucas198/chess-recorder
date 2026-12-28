@@ -20,9 +20,11 @@ from .vision import CELL, PieceReader, cell_of
 
 STEADY_FOR = 0.06  # seconds without movement before the board is read
 SETTLE = 0.2  # seconds for the arrow to fade out before reading again
-ARROW_PART = 0.4  # of the time an automatic move takes, the arrow comes first
+MOUSE_PART = 0.45  # of the time an automatic move takes, at most; before that the arrow shows
+LEAST_MOUSE = 0.1  # seconds; a page needs that long to notice two clicks
+QUICK = 1.0  # seconds a move; below that nothing waits for an animation
 RESULT_TIME = 3.4  # seconds for the picture at the end of a game
-CONFIRM_WITHIN = 2.0  # once played, a move must appear on the board by then
+CONFIRM_WITHIN = 2.0  # (half at a quick pace) once played, a move must appear on the board by then
 LOST_AFTER = 1.5
 COVERED_FOR = 0.25  # a board covered this long after a move may hide the end of the game
 ONE_MOVE = 7  # squares a move can change, with castling, highlights and a check
@@ -34,14 +36,18 @@ Cell = Tuple[int, int]
 @dataclass
 class Options:
     auto_move: bool = False
-    pace: float = 1.0  # seconds an automatic move takes, thinking included
+    pace: float = 1.0  # seconds from their move to ours, everything included
+
+    @property
+    def quick(self) -> bool:
+        return self.auto_move and self.pace < QUICK
 
 
 class View(Protocol):
     # `gambit` arrows look different, and none covers a piece it takes. Returns the
     # pixels the arrow covers.
     def show_arrow(self, start: Cell, end: Cell, gambit: bool, takes: bool) -> np.ndarray: ...
-    def hide_arrow(self) -> None: ...
+    def hide_arrow(self, at_once: bool = False) -> None: ...
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None: ...
     def hide_bar(self) -> None: ...
     def show_result(self, won: Optional[bool], bottom: chess.Color) -> None: ...  # None: draw
@@ -52,7 +58,7 @@ class Controller:
         self,
         grab: Callable[[], np.ndarray],
         view: View,
-        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[Optional[bool]]"],
+        play: Callable[[Cell, Cell, Optional[Cell], bool, float], "Future[Optional[bool]]"],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
@@ -91,7 +97,6 @@ class Controller:
         self.view.hide_arrow()
         self.view.hide_bar()
         self._covered: Optional[np.ndarray] = None  # set while the arrow shows
-        self._arrow_since = 0.0
         self._previous: Optional[np.ndarray] = None
         self._still_since = 0.0
         self._read_frame: Optional[np.ndarray] = None
@@ -111,6 +116,7 @@ class Controller:
     def _forget_position(self) -> None:
         self.move: Optional[chess.Move] = None  # the move the arrow shows
         self._watched = ""
+        self._turn_since: Optional[float] = None  # when their move had landed
         self._played_at: Optional[float] = None
         self._attempts = 0
         self._checked = False
@@ -168,7 +174,7 @@ class Controller:
             self._previous, self._still_since = frame, now
             return False
         self._previous = frame
-        if now - self._still_since < STEADY_FOR:
+        if now - self._still_since < self._steady_for():
             return False
         if self._read_frame is None or differs(frame, self._read_frame, limit=1.5):
             self._read(frame)
@@ -195,12 +201,16 @@ class Controller:
         if event:
             self.event, self.auto_problem = event, ""
             self._forget_position()
+            self._turn_since = self._still_since
             self._name_opening(event)
         if self._reading == self.tracker.board.piece_map():
             self._advise(now)
         else:
             self._give_up_on_stuck_move(now)
         return bool(event)
+
+    def _steady_for(self) -> float:
+        return STEADY_FOR / 2 if self.options.quick else STEADY_FOR
 
     def _look(self) -> np.ndarray:
         """The board as it is now. Mostly nothing has changed, then it is the same picture."""
@@ -223,7 +233,7 @@ class Controller:
             self._previous, self._still_since = frame, now
             return
         self._previous = frame
-        if now - self._still_since < STEADY_FOR:
+        if now - self._still_since < self._steady_for():
             return
         # Selecting a piece only colours squares. A move always empties one.
         if vision.piece_left(self._read_frame, frame, self._covered):
@@ -361,15 +371,18 @@ class Controller:
             return
         self.result = ""  # a new game, or a takeback
         ours = board.turn == self.bottom
-        if self.engine:  # at a quick pace there is less time to think
-            self.engine.think_time = (min(THINK_TIME, max(0.1, self.options.pace / 2))
-                                      if self.options.auto_move else THINK_TIME)
+        if self._turn_since is None:
+            self._turn_since = now
         step = self.plan.next(board) if ours else None
         if self.engine is None:
             self._say("Stockfish is missing", "Press the button to choose it.")
             return
         if self._watched != board.fen():
             self._watched = board.fen()
+            self.engine.think_time = THINK_TIME
+            if ours and self.options.auto_move:  # what the mouse leaves of the time
+                left = self._turn_since + self.options.pace - self._mouse_time() - now
+                self.engine.think_time = max(0.04, min(THINK_TIME, left - 0.03))
             self.engine.watch(board)
         analysis = self.engine.look(board)
         if analysis:
@@ -408,7 +421,7 @@ class Controller:
 
     def _suggest(self, move: chess.Move, final: bool, gambit: bool, now: float) -> None:
         if self._played_at is not None:
-            if now - self._played_at < CONFIRM_WITHIN:
+            if now - self._played_at < CONFIRM_WITHIN / (2 if self.options.quick else 1):
                 return
             if not self._checked and self._covered is not None:
                 self._checked = True  # look at the bare board before clicking again
@@ -419,9 +432,12 @@ class Controller:
                 self._stop_auto("The move did not go through")
         if self._covered is None or move != self.move:
             self._show_arrow(move, gambit, now)
-        elif (self.options.auto_move and final
-              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.busy()):
+        if (self.options.auto_move and final and not self.busy()
+                and now >= self._turn_since + self.options.pace - self._mouse_time()):
             self._play(now)
+
+    def _mouse_time(self) -> float:
+        return max(LEAST_MOUSE, MOUSE_PART * self.options.pace)
 
     def _show_bar(self, white_share: float, label: str) -> float:
         share = white_share if self.bottom else 1 - white_share
@@ -435,14 +451,14 @@ class Controller:
         )
         # The old arrow may still be on screen for a moment.
         self._covered = covered if self._covered is None else covered | self._covered
-        self.move, self._arrow_since = move, now
+        self.move = move
 
     def _hide_arrow(self, now: float) -> None:
         if self._covered is not None:
-            self.view.hide_arrow()
+            self.view.hide_arrow(self.options.quick)
             self._covered = None
             self._previous = None
-            self._quiet_until = now + SETTLE
+            self._quiet_until = now + (SETTLE / 4 if self.options.quick else SETTLE)
 
     # ------------------------------------------------------------ auto-move
 
@@ -459,7 +475,12 @@ class Controller:
         self._checked = False
         # Click first; a site that only takes dragging gets that next. Dragging also
         # works when the piece is still picked from a move the user cut short.
-        self._playing = self.play(start, end, promotion, self._attempts > 1 or self._cut_short)
+        left = self._turn_since + self.options.pace - now
+        seconds = max(LEAST_MOUSE, self.options.pace * 0.3, min(self._mouse_time(), left))
+        if self._attempts > 1:
+            seconds = max(seconds, 0.6)  # it may have been too quick for the page
+        self._playing = self.play(start, end, promotion, self._attempts > 1 or self._cut_short,
+                                  seconds)
 
     def _finish_playing(self, now: float) -> bool:
         """The mouse works in the background. True once it is done."""
@@ -475,6 +496,9 @@ class Controller:
         self._played_at = now
         if error:
             self._stop_auto(str(error))
+        elif self.options.quick and self.move is not None:  # don't wait to see it on the board
+            self._left = (self.move, now, True)
+            self._hide_arrow(now)
         return True
 
     def _give_up_on_stuck_move(self, now: float) -> None:

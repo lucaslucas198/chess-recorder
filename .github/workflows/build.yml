@@ -96,6 +96,8 @@ jobs:
         timeout-minutes: 2
       - run: bash try/run.sh out/hand python hand
         timeout-minutes: 3
+      - run: bash try/run.sh out/speed python speed | tee speed.txt; python try/times.py < speed.txt
+        timeout-minutes: 3
       - run: bash try/run.sh out/white python
         timeout-minutes: 7
       - if: always()
@@ -123,8 +125,8 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
       - if: always()
-        run: python try/hand.py . ; bash try/run.sh out-glass/hand python hand
-        timeout-minutes: 3
+        run: python try/hand.py . ; bash try/run.sh out-glass/hand python hand; bash try/run.sh out-glass/speed python speed | tee speed.txt; python try/times.py < speed.txt
+        timeout-minutes: 5
       - if: always()
         run: python try/glass.py out-glass
         timeout-minutes: 3

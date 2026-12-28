@@ -230,11 +230,15 @@ class ArrowOverlay(_Glass):
         if not self.isVisible():
             self.show()
 
-    def fade_out(self) -> None:
+    def fade_out(self, at_once: bool = False) -> None:
         if self.current is None:
             return
         self._leaving = (self.current, float(self._motion.currentValue() or 0.0))
         self.current = None
+        if at_once:
+            self._motion.stop()
+            self._gone()
+            return
         self._motion.stop()
         self._fade.stop()
         self._fade.start()

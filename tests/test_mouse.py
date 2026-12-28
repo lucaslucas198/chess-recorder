@@ -112,3 +112,12 @@ def test_a_click_on_the_way_back_counts_too(mouse, monkeypatch):
                         lambda: mouse._mouse.down or len(mouse._mouse.log) == 4)
     with pytest.raises(MouseClicked):
         mouse.play(START, END, None, False)
+
+
+@pytest.mark.parametrize("seconds", (0.1, 0.14, 0.45, 1.35))
+def test_the_move_is_done_in_the_time_it_is_given(mouse, seconds):
+    mouse.set_time(seconds)
+    release, ends = mouse._mouse.release, []
+    mouse._mouse.release = lambda b: (release(b), ends.append(mouse.clock[0]))
+    mouse.play(START, END, None, False)
+    assert abs(ends[-1] - seconds) < 0.035

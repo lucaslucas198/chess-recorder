@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, focus, permissions, store
-from .controller import ARROW_PART, Controller, Options
+from .controller import Controller, Options
 from .effects import ResultEffect
 from .engine import STRONGEST, WEAKEST, Engine, find_engine
 from .gambits import THUMB, GambitWindow, thumbnail
@@ -39,6 +39,7 @@ from .welcome import Welcome
 from .widgets import Dial, Fold, Row, Segments, Switch
 
 TICK_MS = 40
+QUICK_TICK_MS = 15  # while Auto-play is set to a quick pace
 HAND_STILL = 0.8  # seconds without the user moving the mouse before Auto-play takes it
 ARRIVE_MS = 220
 SEARCH_EVERY = 0.7
@@ -117,8 +118,8 @@ class ScreenView:
         self.arrow.show_arrow(start, end, gambit, takes)
         return arrow_mask(start, end, takes)
 
-    def hide_arrow(self) -> None:
-        self.arrow.fade_out()
+    def hide_arrow(self, at_once: bool = False) -> None:
+        self.arrow.fade_out(at_once)
 
     def show_bar(self, bottom_share: float, label: str, bottom: chess.Color) -> None:
         self.bar.show_share(bottom_share, label, bottom)
@@ -330,7 +331,7 @@ class Window(Pane):
         self.level_dial.moved.connect(self._elo_moved)
         self.level_dial.settled.connect(lambda _value: self._strength_changed())
         self.pace_dial = Dial(FASTEST, SLOWEST, 0.1, self.options.pace, " s", backwards=True)
-        self.pace_dial.setToolTip("How fast Auto-play moves, in seconds. Further right is faster.\n"
+        self.pace_dial.setToolTip("Seconds from their move to yours. Further right is faster.\n"
                                   "Drag it, or type a number and press Return.")
         self.pace_dial.moved.connect(self._pace_moved)
         self.pace_dial.settled.connect(lambda _value: self._save_settings())
@@ -445,6 +446,7 @@ class Window(Pane):
 
     def _pace_moved(self, seconds: float) -> None:
         self.options.pace = round(seconds, 1)
+        self._set_tick()
 
     def _strength_changed(self) -> None:
         self._save_settings()
@@ -737,7 +739,9 @@ class Window(Pane):
                 self._learn()
                 self._seen_rating, self._misses = None, 0  # the old rating holds until then
                 self._last_rating = float("-inf")
-        self._look_for_rating(now)
+        c = self.controller
+        if not (self.options.quick and self.opponent and c.tracker.board.turn == c.bottom):
+            self._look_for_rating(now)  # not while a quick move is due
         self._show_state()
 
     def _show_state(self) -> None:
@@ -790,7 +794,8 @@ class Window(Pane):
                                 self.area.y() + self.area.height() / 2)
         return focus.give_back(middle, from_anyone)
 
-    def _play_on_screen(self, start, end, promotion, drag: bool) -> "Future[Optional[bool]]":
+    def _play_on_screen(self, start, end, promotion, drag: bool,
+                        seconds: float = 0.5) -> "Future[Optional[bool]]":
         if self.mouse is None:
             self.mouse = Mouse()
         area = self.area
@@ -800,7 +805,7 @@ class Window(Pane):
             return (area.x() + (cell[0] + 0.5) * unit, area.y() + (cell[1] + 0.5) * unit)
 
         was_in_front = self._give_front(from_anyone=True)
-        self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
+        self.mouse.set_time(seconds)
 
         def stopped() -> bool:
             return self.paused or self.area is not area or not self.options.auto_move
@@ -826,6 +831,9 @@ class Window(Pane):
 
     # ------------------------------------------------------------- buttons
 
+    def _set_tick(self) -> None:
+        self.timer.setInterval(QUICK_TICK_MS if self.options.quick else TICK_MS)
+
     def _auto_toggled(self, on: bool) -> None:
         if on and not permissions.can_use_mouse(ask=True):
             self.auto.setChecked(False)
@@ -842,6 +850,7 @@ class Window(Pane):
         self.pace_row.open(on)
         self.auto_text.setVisible(on)
         self._escape.watch(on)
+        self._set_tick()
         if on:
             self.controller.auto_problem = ""
             self._step_back()
