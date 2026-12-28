@@ -275,3 +275,38 @@ def test_strength(window, run, monkeypatch):
     window.level._choose(app.FULL)
     assert engine.elo is None
     assert app.Window().elo == 1800
+
+
+def test_steps_back_even_if_the_mac_notices_the_click_late(window, run, monkeypatch):
+    run(1)
+    front, given = ["browser"], []
+
+    def give_back(board, from_anyone=False):
+        if front[0] != "us":
+            return False
+        front[0] = "browser"
+        given.append(board)
+        return True
+
+    monkeypatch.setattr(app.focus, "give_back", give_back)
+    window._strength_chosen(1)
+    run(0.1)
+    front[0] = "us"  # only now does the Mac say so
+    run(0.1)
+    assert front[0] == "browser"
+    assert abs(given[0][0] - 240) < 2 and abs(given[0][1] - 260) < 2  # the middle of the board
+    run(2)
+    front[0] = "us"  # the user went to our window without pressing anything: let them
+    run(2)
+    assert front[0] == "us" and len(given) == 1
+
+
+def test_an_open_window_of_ours_is_not_sent_back(window, run, monkeypatch):
+    run(1)
+    given = []
+    monkeypatch.setattr(app.focus, "give_back", lambda *a: bool(given.append(a)))
+    window._step_back()
+    window._open_gambits()
+    given.clear()
+    run(2)
+    assert not given

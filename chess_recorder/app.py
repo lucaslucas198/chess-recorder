@@ -38,6 +38,7 @@ from .widgets import Dial, Fold, Segments, Switch
 TICK_MS = 40
 SEARCH_EVERY = 0.7
 REFIND_EVERY = 2.0
+LEAVE_FOR = 1.0  # seconds to keep trying to give the front back after a click here
 FOCUS_EVERY = 0.4
 RATING_EVERY = 2.0
 MOST_OFFERED = 6  # gambits in the menu, the best for the user first
@@ -146,7 +147,7 @@ class Window(QWidget):
         self.mouse: Optional[Mouse] = None
         self._hands = ThreadPoolExecutor(max_workers=1)  # the mouse, so the window stays smooth
         self.gambit_window: Optional[GambitWindow] = None
-        self._last_focus = 0.0
+        self._last_focus = self._leave_until = 0.0
         self.strength = saved.get("strength") if saved.get("strength") in (MATCH, FIXED) else FULL
         elo = saved.get("elo")
         self.elo = max(WEAKEST, min(STRONGEST, elo)) if isinstance(elo, int) else 1600
@@ -527,7 +528,12 @@ class Window(QWidget):
         if now - self._last_focus > FOCUS_EVERY:
             self._last_focus = now
             focus.remember()
-        if self.paused or (self.gambit_window and self.gambit_window.isVisible()):
+        picking = self.gambit_window is not None and self.gambit_window.isVisible()
+        if now < self._leave_until and not (picking or QApplication.activePopupWidget()
+                                            or QApplication.activeModalWidget()):
+            if self._give_front():
+                self._leave_until = 0.0
+        if self.paused or picking:
             return
         try:
             self._step(now)
@@ -597,8 +603,13 @@ class Window(QWidget):
             self._use(*board, by_hand=False)
         return True
 
-    def _step_back(self, from_anyone: bool = False) -> bool:
+    def _step_back(self) -> None:
         """Leave the front to the browser, or its first click would be lost."""
+        # Right after a click the Mac doesn't say yet that we are in front, so
+        # `_tick` keeps trying for a moment.
+        self._leave_until = 0.0 if self._give_front() else time.monotonic() + LEAVE_FOR
+
+    def _give_front(self, from_anyone: bool = False) -> bool:
         middle = self.area and (self.area.x() + self.area.width() / 2,
                                 self.area.y() + self.area.height() / 2)
         return focus.give_back(middle, from_anyone)
@@ -611,7 +622,7 @@ class Window(QWidget):
         def point(cell):
             return (self.area.x() + (cell[0] + 0.5) * unit, self.area.y() + (cell[1] + 0.5) * unit)
 
-        was_in_front = self._step_back(from_anyone=True)
+        was_in_front = self._give_front(from_anyone=True)
         self.mouse.set_time(self.options.pace * (1 - ARROW_PART))
 
         def work() -> None:
