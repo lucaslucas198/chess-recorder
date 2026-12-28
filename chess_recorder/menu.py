@@ -39,6 +39,14 @@ def _spring(t: float) -> float:
     return 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2 if t < 1 else 1.0
 
 
+def _rim(box: QRectF) -> QLinearGradient:
+    """Light along the edge of a piece of glass, most of it at the top."""
+    light = QLinearGradient(box.topLeft(), box.bottomLeft())
+    for where, strength in ((0, 120), (0.35, 26), (1, 52)):
+        light.setColorAt(where, QColor(255, 255, 255, strength))
+    return light
+
+
 def _clear(colour: QColor, strength: float) -> QColor:
     faint = QColor(colour)
     faint.setAlphaF(max(0.0, min(1.0, strength)))
@@ -191,7 +199,7 @@ class Menu(QWidget):
         if gone:
             self._sweep(painter, gone)
         painter.restore()
-        painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
+        painter.setPen(QPen(_rim(self._shape), 1.2))  # like glass
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(card)
 
@@ -300,6 +308,12 @@ class Menu(QWidget):
         for where, light in ((0, 0), (0.5, 70), (1, 0)):
             shine.setColorAt(where, QColor(255, 255, 255, light))
         painter.fillRect(box, shine)
+        gloss = QLinearGradient(0, box.top(), 0, box.center().y())
+        gloss.setColorAt(0, QColor(255, 255, 255, 70))
+        gloss.setColorAt(1, QColor(255, 255, 255, 0))
+        painter.fillRect(QRectF(box.left(), box.top(), box.width(), box.height() / 2), gloss)
+        painter.setPen(QPen(_rim(box), 1.6))
+        painter.drawRoundedRect(box.adjusted(0.8, 0.8, -0.8, -0.8), 24.2, 24.2)
         font = QFont()
         font.setPixelSize(18)
         font.setWeight(QFont.Weight.Bold)

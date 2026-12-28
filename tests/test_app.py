@@ -1,7 +1,7 @@
 """The window, driven with a fake screen in place of the real one."""
 import chess
 import pytest
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 
 from chess_recorder import app, permissions
@@ -247,7 +247,7 @@ def test_strength(window, run, monkeypatch):
     assert engine.elo == 1800 and window.level_dial.number.text() == "1800"
 
     class Reader:
-        seen = [1523, 1932, 1932, 900, 900]
+        seen = [1523, 1932, 1932, 900, 900, 250, 250, None, None, None]
 
         def read(self, above, beside, unit):
             assert above is not None and unit == 50
@@ -255,7 +255,7 @@ def test_strength(window, run, monkeypatch):
 
     window._reader = Reader()
     window.level._choose(app.MATCH)
-    assert engine.elo is None and "Looking" in window.level_text.text()
+    assert engine.elo == 1800 and "Looking" in window.level_text.text()  # not full power
 
     def look():
         window._last_rating = float("-inf")
@@ -267,11 +267,17 @@ def test_strength(window, run, monkeypatch):
         window._apply_strength()
 
     look(), look()
-    assert engine.elo is None  # two different readings
+    assert engine.elo == 1800  # two different readings
     look()
-    assert engine.elo == 1932 and window.level_text.text() == "They are 1932"
+    assert engine.elo == 1932 and window.level_text.text() == "They are 1932, so am I"
     look(), look()
-    assert engine.elo == 1320 and "lowest is 1320" in window.level_text.text()
+    assert engine.elo == 900 and not window.elo_row.is_open
+    look(), look()
+    assert engine.elo == 400 and window.level_text.text() == "They are 250, I play 400"
+    look(), look()
+    assert engine.elo == 400  # it may only be covered for a moment
+    look()
+    assert engine.elo == 1800 and window.elo_row.is_open and "set it here" in window.level_text.text()
     window.level._choose(app.FULL)
     assert engine.elo is None
     assert app.Window().elo == 1800
@@ -310,3 +316,23 @@ def test_an_open_window_of_ours_is_not_sent_back(window, run, monkeypatch):
     given.clear()
     run(2)
     assert not given
+
+
+def test_the_whole_row_switches_auto_play(window, run):
+    run(0.5)
+    window.show()
+    assert window.auto_hint.text() == app.AUTO_OFF
+    QTest.mouseClick(window.auto_hint.parentWidget(), Qt.MouseButton.LeftButton, pos=QPoint(20, 10))
+    assert window.auto.isChecked() and window.auto_hint.text() == app.AUTO_ON
+    QTest.mouseClick(window.auto, Qt.MouseButton.LeftButton)
+    assert not window.auto.isChecked()
+
+
+def test_the_corrections_say_what_is_right(window, run):
+    run(1)
+    window._toggle_more()
+    assert (window.side.text(), window.turn.text()) == ("I play Black", "It's their turn")
+    window._wrong_turn()
+    assert window.turn.text() == "It's my turn"
+    window._wrong_side()
+    assert window.side.text() == "I play White"

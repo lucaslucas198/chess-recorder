@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+import random
 import shutil
 import threading
 import time
@@ -11,6 +12,7 @@ from typing import NamedTuple, Optional
 
 import chess
 import chess.engine
+import numpy as np
 
 from .store import ROOT
 
@@ -22,7 +24,10 @@ COMMON_PATHS = (
 FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
 WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
-WEAKEST, STRONGEST = 1320, 3190  # the ratings Stockfish can play at
+WEAKEST, OWN_WEAKEST, STRONGEST = 400, 1320, 3190  # Stockfish's own levels start at 1320
+# Below that it rates every move at a glance, and a move is drawn from those with this much
+# spread, in centipawns. Measured in about 1,700 games that lead down from 1320 step by step.
+SPREAD = ((285, 300), (470, 220), (660, 170), (850, 130), (1040, 100), (1186, 80), (1320, 63))
 
 
 class Analysis(NamedTuple):
@@ -30,6 +35,17 @@ class Analysis(NamedTuple):
     white_share: float  # White's chance of winning, 0 to 1
     label: str  # short score for the bar, from the leader's side: "1.3" or "M3"
     final: bool
+
+
+def depth_needed(elo: int) -> int:
+    """How deep Stockfish has to look to choose its move at this rating (search.h, Skill)."""
+    e = (elo - OWN_WEAKEST) / (STRONGEST - OWN_WEAKEST)
+    return 1 + int(min(19.0, max(0.0, ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438)))
+
+
+def spread_for(elo: int) -> float:
+    ratings, spreads = zip(*SPREAD)
+    return float(np.interp(elo, ratings, spreads))
 
 
 def find_engine(configured: str = "") -> Optional[str]:
@@ -127,10 +143,14 @@ class Engine:
             return
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
         if "UCI_Elo" in process.options:
-            process.configure({"UCI_LimitStrength": elo is not None, "UCI_Elo": elo or WEAKEST})
-        limit = chess.engine.Limit(time=min(WEAK_THINK_TIME, self.think_time) if elo
-                                    else self.think_time)
-        chosen = None
+            limited = elo is not None and elo >= OWN_WEAKEST
+            process.configure({"UCI_LimitStrength": limited,
+                               "UCI_Elo": elo if limited else OWN_WEAKEST})
+        chosen = _easy_move(process, board, elo) if elo and elo < OWN_WEAKEST else None
+        enough = min(WEAK_THINK_TIME, self.think_time) if elo else self.think_time
+        deep = depth_needed(elo) if elo and not chosen else 0
+        # The highest levels may take longer, or they would be weaker than their number.
+        limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
         with process.analysis(board, limit) as analysis:
             with self._wake:
                 if self._wanted is not None or self._closed:
@@ -146,7 +166,9 @@ class Engine:
                         latest = info
                     if latest and time.monotonic() - started >= FIRST_ANSWER:
                         self._answer = (fen, elo, _analysis(latest, final=False))
-                if elo:  # the lines show the best move, not the one it settles for
+                    if elo and info.get("depth", 0) > deep and time.monotonic() - started >= enough:
+                        analysis.stop()
+                if elo and not chosen:  # the lines show the best move, not the one it settles for
                     chosen = analysis.wait().move
             finally:
                 with self._wake:
@@ -154,6 +176,19 @@ class Engine:
         if latest and self._wanted is None:
             found = _analysis(latest, final=True)
             self._answer = (fen, elo, found._replace(move=chosen) if chosen else found)
+
+
+def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int) -> chess.Move:
+    """A move for a rating below Stockfish's own levels."""
+    spread = spread_for(elo)
+
+    def worth(info: chess.engine.InfoDict) -> float:
+        points = info["score"].relative.score(mate_score=1500)
+        chance = random.random() or 0.5
+        return max(-1500, min(1500, points)) - spread * math.log(-math.log(chance))
+
+    glance = process.analyse(board, chess.engine.Limit(depth=1), multipv=256)
+    return max((info for info in glance if info.get("pv")), key=worth)["pv"][0]
 
 
 def _analysis(info: chess.engine.InfoDict, final: bool) -> Analysis:

@@ -1,13 +1,27 @@
 """Small controls shared by the windows."""
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Callable, Sequence
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QSlider, QWidget,
 )
+
+
+def pane(painter: QPainter, box: QRectF, bend: float, colour: QColor) -> None:
+    """A piece of glass: its upper edge catches the light."""
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(colour)
+    painter.drawRoundedRect(box, bend, bend)
+    edge = QLinearGradient(box.topLeft(), box.bottomLeft())
+    for where, light in ((0, 95), (0.45, 18), (1, 38)):
+        edge.setColorAt(where, QColor(255, 255, 255, light))
+    painter.setPen(QPen(edge, 1))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), bend - 0.5, bend - 0.5)
+    painter.setPen(Qt.PenStyle.NoPen)
 
 
 class Switch(QAbstractButton):
@@ -26,7 +40,7 @@ class Switch(QAbstractButton):
         self.toggled.connect(self._slide)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(42, 24)
+        return QSize(46, 24)
 
     def set_now(self, on: bool) -> None:
         """Set it without the animation and without telling anyone."""
@@ -48,12 +62,25 @@ class Switch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         at = float(self._motion.currentValue())
-        off, on = QColor("#454b53"), QColor("#2578ff")
-        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
-                                  zip(off.getRgb()[:3], on.getRgb()[:3]))))
-        painter.drawRoundedRect(self.rect(), 12, 12)
+        off, on = QColor(255, 255, 255, 58), QColor(52, 130, 255, 255)
+        pane(painter, QRectF(self.rect()), 12, QColor(*(
+            round(a + (b - a) * at) for a, b in zip(off.getRgb(), on.getRgb()))))
         painter.setBrush(QColor("white"))
-        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
+        painter.drawRoundedRect(QRectF(3 + 14 * at, 3, 26, 18), 9, 9)
+
+
+class Row(QWidget):
+    """A line of the window that can be clicked as a whole."""
+
+    def __init__(self, clicked: Callable[[], None]) -> None:
+        super().__init__()
+        self._clicked = clicked
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
+                event.position().toPoint()):
+            self._clicked()
 
 
 class Segments(QWidget):
@@ -64,7 +91,7 @@ class Segments(QWidget):
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__()
         self._names, self.index = list(names), 0
-        self.setFixedHeight(30)
+        self.setFixedHeight(34)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._motion = QVariantAnimation(self)
@@ -106,15 +133,13 @@ class Segments(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#282b30"))
-        painter.drawRoundedRect(QRectF(self.rect()), 9, 9)
+        pane(painter, QRectF(self.rect()), 17, QColor(255, 255, 255, 20))
         each = self.width() / len(self._names)
         where = self._motion.currentValue()
-        painter.setBrush(QColor("#454b53"))
-        painter.drawRoundedRect(
-            QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 7, 7)
+        pane(painter, QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 14,
+             QColor(255, 255, 255, 62))
         for i, name in enumerate(self._names):
-            painter.setPen(QColor("#ffffff" if i == self.index else "#a3abb4"))
+            painter.setPen(QColor("#ffffff" if i == self.index else "#b9bfc8"))
             painter.drawText(QRectF(i * each, 0, each, self.height()),
                              Qt.AlignmentFlag.AlignCenter, name)
 

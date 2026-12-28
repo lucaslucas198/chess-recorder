@@ -34,7 +34,16 @@ class Rect(NamedTuple):
 def find_board(image: np.ndarray) -> Optional[Rect]:
     """Locate a board in a BGR image from the 7x7 grid where squares meet."""
     # The finer probe is for small boards, whose pieces nearly touch the corners.
-    return _find_board(image, patch=5, off=5) or _find_board(image, patch=3, off=3)
+    found = _find_board(image, patch=5, off=5) or _find_board(image, patch=3, off=3)
+    if found or min(image.shape[:2]) < 300:
+        return found
+    # On boards with a busy pattern, such as newspaper, the corners only show from afar.
+    small = cv2.resize(image, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    found = _find_board(cv2.medianBlur(small, 5), patch=3, off=5)
+    if found is None or min(found.x, found.y) < -2 or max(
+            found.x - small.shape[1], found.y - small.shape[0]) + found.size > 2:
+        return None  # from afar, only a whole board counts
+    return Rect(*(2 * side for side in found))
 
 
 def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:

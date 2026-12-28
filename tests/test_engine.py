@@ -2,7 +2,9 @@ import chess
 import pytest
 from chess.engine import Cp, Mate, PovScore
 
-from chess_recorder.engine import Engine, _analysis, describe, find_engine, verdict
+from chess_recorder.engine import (
+    Engine, _analysis, _easy_move, depth_needed, describe, find_engine, spread_for, verdict,
+)
 
 
 @pytest.mark.parametrize("fen, uci, words", [
@@ -61,7 +63,7 @@ def test_real_engine_plays_weaker_when_asked():
     engine, board = Engine(find_engine()), chess.Board()
     try:
         moves = set()
-        for elo in [1320] * 12 + [None]:
+        for elo in [800] * 6 + [1320] * 6 + [None]:
             engine.elo = elo
             assert engine.look(board) is None  # an answer at another strength is no use
             engine.watch(board)
@@ -75,3 +77,22 @@ def test_real_engine_plays_weaker_when_asked():
         assert len(moves) > 1  # at full strength it would hardly vary
     finally:
         engine.close()
+
+
+def test_levels():
+    # The numbers of Stockfish's own formula, and an even slope below it.
+    assert [depth_needed(elo) for elo in (1320, 1500, 2000, 3000, 3190)] == [1, 2, 5, 14, 19]
+    spreads = [spread_for(elo) for elo in range(400, 1321, 40)]
+    assert spreads == sorted(spreads, reverse=True) and spreads[-1] == 63
+
+
+@pytest.mark.skipif(find_engine() is None, reason="Stockfish is not installed")
+def test_real_engine_below_its_own_levels():
+    process = chess.engine.SimpleEngine.popen_uci(find_engine())
+    try:
+        board = chess.Board("rnb1kbnr/pppp1ppp/8/4p3/4P2q/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1")
+        wins = {elo: sum(_easy_move(process, board, elo).uci() == "f3h4" for _ in range(60))
+                for elo in (400, 1300)}
+        assert wins[1300] > 55 and wins[400] < wins[1300]  # takes the queen, most of the time
+    finally:
+        process.quit()
