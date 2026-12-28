@@ -34,6 +34,13 @@ def test_every_move_has_its_own_icon():
         assert all(one != other for other in images[i + 1:])
 
 
+def test_small_icons_leave_out_what_nobody_could_read():
+    queen = chess.Piece.from_symbol("q")
+    here, there = logo.move_icon(queen, "h4", False), logo.move_icon(queen, "a5", False)
+    assert picture(here, 24) == picture(there, 24)
+    assert picture(here, 32) != picture(there, 32)
+
+
 def test_the_mac_menu_bar_gets_a_plain_shape(monkeypatch):
     monkeypatch.setattr(logo.sys, "platform", "darwin")
     icon = logo.menu_bar_icon()
@@ -58,7 +65,7 @@ def test_the_icon_follows_the_game(window, run, faces):  # noqa: F811
     assert faces == []  # no move yet, so it stays the logo
     c = window.controller
     c.move = chess.Move.from_uci("g1f3")
-    window.view.show_arrow((6, 7), (5, 5), False)
+    window.view.show_arrow((6, 7), (5, 5), False, takes=False)
     run(0.5)
     assert faces == [(chess.Piece.from_symbol("N"), "f3", False)]
     window.view.hide_arrow()
