@@ -52,7 +52,7 @@ class Controller:
         self,
         grab: Callable[[], np.ndarray],
         view: View,
-        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[None]"],
+        play: Callable[[Cell, Cell, Optional[Cell], bool], "Future[Optional[bool]]"],
         engine: Optional[Engine],
         tracker: GameTracker,
         options: Options,
@@ -60,13 +60,15 @@ class Controller:
         plan: Optional[Plan] = None,
         holding: Callable[[], bool] = lambda: False,
         history: Optional[History] = None,
+        busy: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.grab, self.view, self.play = grab, view, play
         self.engine, self.tracker, self.options = engine, tracker, options
         self.plan = plan or Plan()
         self.history = history
         self.holding = holding  # is the mouse button down?
-        self._playing: Optional["Future[None]"] = None
+        self.busy = busy or (lambda: self.holding())  # is a hand on the mouse?
+        self._playing: Optional["Future[Optional[bool]]"] = None
         self.opening = ""
         self.event = ""  # what happened last on the board
         self.ai = AiReader()
@@ -112,6 +114,7 @@ class Controller:
         self._played_at: Optional[float] = None
         self._attempts = 0
         self._checked = False
+        self._cut_short = False  # the user took the mouse in the middle of a move
 
     @property
     def lost(self) -> bool:
@@ -417,7 +420,7 @@ class Controller:
         if self._covered is None or move != self.move:
             self._show_arrow(move, gambit, now)
         elif (self.options.auto_move and final
-              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.holding()):
+              and now - self._arrow_since >= ARROW_PART * self.options.pace and not self.busy()):
             self._play(now)
 
     def _show_bar(self, white_share: float, label: str) -> float:
@@ -454,14 +457,21 @@ class Controller:
             promotion = (end[0], end[1] + step * order.index(move.promotion))
         self._attempts += 1
         self._checked = False
-        # Click first; a site that only takes dragging gets that next.
-        self._playing = self.play(start, end, promotion, self._attempts > 1)
+        # Click first; a site that only takes dragging gets that next. Dragging also
+        # works when the piece is still picked from a move the user cut short.
+        self._playing = self.play(start, end, promotion, self._attempts > 1 or self._cut_short)
 
     def _finish_playing(self, now: float) -> bool:
         """The mouse works in the background. True once it is done."""
         if not self._playing.done():
             return False
-        error, self._playing = self._playing.exception(), None
+        done, self._playing = self._playing, None
+        error = done.exception()
+        self._cut_short = not error and done.result() is False
+        if self._cut_short:  # the user took the mouse, so this one doesn't count
+            self._played_at = None
+            self._attempts = max(0, self._attempts - 1)
+            return True
         self._played_at = now
         if error:
             self._stop_auto(str(error))

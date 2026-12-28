@@ -522,3 +522,32 @@ def test_starting_with_a_menu_over_the_board(make):
     site.popup = None
     clock.run(1)
     assert controller.tracker.board.piece_map() == site.board.piece_map() and site.arrow
+
+
+def test_a_move_the_user_cut_short_is_played_once_the_mouse_is_free(make):
+    site = Site()
+    controller, clock = make(site, auto_move=True)
+    real, taken = site.play, []
+
+    def play(*move):
+        done = app_future(False)
+        taken.append(move)
+        return done
+
+    controller.play = play
+    clock.run(1.5)
+    assert taken and controller.options.auto_move
+    controller.busy = lambda: True
+    count = len(taken)
+    clock.run(8)  # however long the user keeps the mouse
+    assert len(taken) == count and controller.options.auto_move
+    controller.busy, controller.play = (lambda: False), real
+    clock.run(1)
+    assert [move[3] for move in site.played] == [True]  # drags: the piece may still be picked
+    assert controller.tracker.moves_text() == "1. a3"
+
+
+def app_future(value):
+    done = Future()
+    done.set_result(value)
+    return done

@@ -79,6 +79,54 @@ gambit_key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
     at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
+elif "hand" in sys.argv:
+    # someone wants to switch it off in the middle of a move: another process pulls at the mouse
+    import subprocess
+    PULL="""
+import sys,time,math
+from pynput.mouse import Controller,Button
+c=Controller(); X,Y=map(float,sys.argv[1:3])
+for i in range(400):
+    x,y=c.position; d=math.hypot(X-x,Y-y)
+    if d<4: break
+    k=min(1,9/d); c.move(round((X-x)*k),round((Y-y)*k)); time.sleep(.01)
+print('at the switch after %.2f s'%(i*.01),flush=True); time.sleep(.12); c.press(Button.left); time.sleep(.07); c.release(Button.left)
+"""
+    ESC="""
+import time
+from pynput.keyboard import Controller,Key
+c=Controller(); c.press(Key.esc); time.sleep(.05); c.release(Key.esc)
+"""
+    def when_moving(f,tries=[0]):
+        if w._moving is not None and not w._moving.done(): f()
+        else: at(20-LATER[0],lambda:when_moving(f))
+    said=[None]
+    def look():
+        n=(w.auto.isChecked(),w.auto_text.isHidden(),bool(w._moving and not w._moving.done()))
+        if n!=said[0]: said[0]=n; print(t(),"AUTO on",n[0],"| moving",n[2],"|",w.controller.tracker.moves_text()[-24:],"|",w.controller.auto_problem,flush=True)
+    L=QTimer(); L.timeout.connect(look); L.start(10)
+    def pull():
+        s=w.auto.mapToGlobal(w.auto.rect().center()); print(t(),"HAND goes to the switch",s,"from",M.position,flush=True); subprocess.Popen([sys.executable,"-c",PULL,str(s.x()),str(s.y())])
+    def esc(): print(t(),"ESC",flush=True); subprocess.Popen([sys.executable,"-c",ESC])
+    try:
+        import Quartz; print("may hear keys:",Quartz.CGPreflightListenEventAccess(),"suppression call:",hasattr(Quartz,"CGSetLocalEventsSuppressionInterval"),flush=True)
+    except ImportError: pass
+    at(2000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.minimum()),w._pace_moved(3.0),w.auto.setChecked(True)))
+    at(2500,lambda:when_moving(pull)); at(3500,lambda:shot("h1"))
+    at(13000,lambda:(print(t(),"SWITCH after the hand: on =",w.auto.isChecked(),flush=True),w.auto.setChecked(True)))
+    at(13500,lambda:when_moving(esc))
+    at(24000,lambda:(print(t(),"SWITCH after Esc: on =",w.auto.isChecked(),flush=True),w._pace_moved(0.3)))
+    at(26000,lambda:w.auto.setChecked(True))
+    at(24300,lambda:hand(lambda:(setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y())),print(t(),"RESTS on the switch",flush=True))))
+    at(32500,lambda:w._pace_moved(1.0)); at(33000,lambda:(log("after resting on the switch"),print(t(),"POINTER",M.position,w.auto.mapToGlobal(w.auto.rect().center()),flush=True),when_moving(lambda:hand(lambda:(M.press(Button.left),time.sleep(.09),M.release(Button.left))))))
+    def when_resting(f):
+        s=w.auto.mapToGlobal(w.auto.rect().center())
+        if w._moving is not None and w._moving.done() and abs(M.position[0]-s.x())+abs(M.position[1]-s.y())<9: f()
+        else: at(10-LATER[0],lambda:when_resting(f))
+    at(35500,lambda:(print(t(),"SWITCH after a click during a move: on =",w.auto.isChecked(),flush=True),setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y()))))
+    at(36500,lambda:(w._pace_moved(0.3),w.auto.setChecked(True)))
+    at(39500,lambda:when_resting(lambda:(print(t(),"CLICK while resting",flush=True),hand(lambda:(M.press(Button.left),time.sleep(.06),M.release(Button.left))))))
+    at(42500,lambda:(print(t(),"SWITCH after a click between moves: on =",w.auto.isChecked(),flush=True),shot("h2"),w.close()))
 elif "lose" in sys.argv:
     def own():  # a click on our own window: the browser must be back in front for the next move
         b=w.levels if hasattr(w,"levels") else w.level; p=b.mapToGlobal(b.rect().center()); print(t(),"CLICK our window",p,flush=True); click(p.x(),p.y())
