@@ -3,6 +3,16 @@
 Desktop app (Python, PySide6) that reads a chess board off the screen, records
 the game as PGN, overlays a suggested move and can play it with the mouse.
 
+## Working rules (from the user)
+
+- Learn from mistakes. After a major one (a bug that reached the user, work that had to be undone,
+  a wrong measurement), add it to `MISTAKES.md` in the same commit as the fix: what went wrong and
+  the rule that prevents it. Read that file before starting work. Keep private details out of it.
+- When something the user wants is unclear, ask them instead of guessing. Say what is unclear in
+  plain words and offer choices. Look up facts yourself; only ask what the user alone can decide.
+
+@MISTAKES.md
+
 ## Commands
 
 - Run: `python3 run.py` (installs on first start through `init/setup.py`)

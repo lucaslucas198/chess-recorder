@@ -1,0 +1,23 @@
+# Mistakes, and how not to make them again
+
+Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
+
+- **The gambit window skipped the glass.** It had its own `showEvent` and never called the one it
+  inherits. Rule: when a window overrides a Qt event, call `super()` first, and look at every
+  window after changing what they share.
+- **Glass was invisible on see-through windows.** Qt does not paint a styled background on a
+  translucent top-level window. Rule: look at a picture of the result; a style that is accepted
+  without an error can still paint nothing.
+- **Strength was measured with the wrong engine.** An old Stockfish on the system was picked up
+  instead of version 19. Rule: print which engine runs before measuring anything.
+- **A redesign was made that nobody wanted.** It had to be taken back. Rule: when a request about
+  the look can mean several things, ask, or show a picture first.
+- **Highlights covered the pieces.** Rule: nothing may cover the piece that moves or the piece it
+  takes; `arrow_mask` and its test guard this.
+- **The first click was lost and Auto-play missed.** On a Mac the first click on a window behind
+  another only brings it to the front. Rule: hand the front back to the browser (`focus.give_back`)
+  and never raise our windows during play.
+- **It showed moves for the wrong side.** Rule: the user's men are always at the bottom; work this
+  out on every reading.
+- **The install steps failed for the user.** They relied on Homebrew, on a login and on being in
+  the right folder. Rule: one line to paste that works from any folder with nothing installed.
