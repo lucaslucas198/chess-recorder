@@ -524,7 +524,8 @@ def test_a_click_during_a_move_switches_auto_play_off(window):
     assert not window.auto.isChecked()
 
 
-def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch):
+def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch, tmp_path):
+    window.updates.folder = tmp_path
     window._offer_update()
     assert window.update_button.isHidden()
     window.updates.ready = "9.9"
@@ -532,7 +533,7 @@ def test_a_new_version_shows_as_one_quiet_button(window, monkeypatch):
     assert not window.update_button.isHidden() and "9.9" in window.update_button.text()
     monkeypatch.setattr(window, "close", lambda: None)
     window.update_button.click()
-    assert window.updates.reopen
+    assert (tmp_path / "reopen").exists()
 
 
 def test_against_the_very_best_it_plays_its_best(window):

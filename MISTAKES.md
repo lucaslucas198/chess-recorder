@@ -2,6 +2,9 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **The update was downloaded but never put in place.** That step ran inside the app while it closed,
+  and on a real Mac it never came to it. Rule: work that must happen after the app is gone belongs in
+  a helper beside it, which also covers a crash or a forced quit.
 - **The switch moved away from under the pointer.** The name of the opening appeared above it and
   pushed it down, just when someone wanted to click it. Rule: during a game nothing above a control
   may change its height; lines that come and go get a fixed place.

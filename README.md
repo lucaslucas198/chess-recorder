@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/i
 
 The app lands in Applications and opens. Everything it needs is inside, Stockfish
 included. It removes any other copy of the app and keeps your saved games. Needs macOS 14
-or newer.
+or newer and a Mac with Apple silicon (M1 or newer; Apple menu > About This Mac shows the chip).
 
 **Updates come by themselves.** The app looks for a new version on GitHub, downloads it while you
 play and puts it in place when you close the app. To have it at once, press **More > Restart to
@@ -43,8 +43,7 @@ They stay on after an update.
 
 ### Download it yourself
 
-1. Get the file for your Mac from [Downloads](https://github.com/lucaslucas198/chess-recorder/releases/latest):
-   **Apple-Silicon** for M1 and newer, **Intel** for older ones.
+1. Get the `.dmg` file from [Downloads](https://github.com/lucaslucas198/chess-recorder/releases/latest).
 2. Open it and drag Chess Recorder onto Applications.
 3. Open the app. Your Mac says it can't check it, because the app doesn't have
    Apple's paid developer signature. Go to **System Settings > Privacy & Security**,

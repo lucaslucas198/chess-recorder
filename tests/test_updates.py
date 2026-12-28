@@ -1,6 +1,9 @@
 """The app finds a newer version, checks what it downloaded and hands it to install.sh."""
 import hashlib
 import json
+import os
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -25,17 +28,17 @@ def github(tmp_path, monkeypatch):
         return source.read_bytes()
 
     def release(version, content=b"the app", digest=None, url=None):
-        file = site / "Chess-Recorder-Intel.dmg"
+        file = site / updates.FILE
         file.write_bytes(content)
         (site / "latest").write_text(json.dumps({"tag_name": version, "assets": [
-            {"name": "Chess-Recorder-Apple-Silicon.dmg", "digest": "", "browser_download_url": ""},
+            {"name": "Chess-Recorder-Other.dmg", "digest": "", "browser_download_url": ""},
             {"name": file.name, "browser_download_url": url or f"file://{file}",
              "digest": digest or "sha256:" + hashlib.sha256(content).hexdigest()}]}))
 
     github = type("GitHub", (), {"release": staticmethod(release), "downloads": 0})
     monkeypatch.setenv("CHESS_RECORDER_LATEST", f"file://{site / 'latest'}")
     monkeypatch.setattr(updates, "_curl", curl)
-    monkeypatch.setattr(updates, "_kind", lambda: "Intel")
+    monkeypatch.setattr(updates.Updates, "_wait_for_the_end", lambda self: None)
     monkeypatch.setattr(updates, "__version__", "1.9.0")
     monkeypatch.setattr(store, "HOME", tmp_path / "Application Support")
     monkeypatch.setattr(store, "SETTINGS", tmp_path / "settings.json")
@@ -82,21 +85,84 @@ def test_only_the_real_page_is_trusted(monkeypatch):
     assert updates.Updates()._pages == updates.PAGE
 
 
-def test_it_is_put_in_place_when_the_app_closes(github, monkeypatch):
+@pytest.fixture
+def closing(tmp_path):
+    """Runs the helper beside a pretend app, and tells what it did when that app was gone."""
+    app, folder = tmp_path / "The App.app", tmp_path / "Application Support" / "update"
+    app.mkdir()
+    folder.mkdir(parents=True)
+    script = tmp_path / "install.sh"
+    script.write_text('echo "open $CHESS_RECORDER_OPEN" >> "$(dirname "$0")/ran"; echo said')
+
+    def run(meanwhile=lambda: None, force=False):
+        pretend = subprocess.Popen(["sleep", "60"])
+        helper = subprocess.Popen(["/bin/bash", "-c", updates.HELPER, "update", str(pretend.pid),
+                                   str(folder), str(script), str(app)])
+        time.sleep(0.5)
+        assert helper.poll() is None and not (tmp_path / "ran").exists()  # not while it is open
+        meanwhile()
+        pretend.kill() if force else pretend.terminate()
+        pretend.wait()
+        helper.wait(5)
+        ran = tmp_path / "ran"
+        done = ran.read_text().split("\n")[:-1] if ran.exists() else []
+        ran.unlink(missing_ok=True)
+        return done
+
+    (folder / "version").write_text("2.0\n")
+    return type("Closing", (), {"run": staticmethod(run), "folder": folder, "app": app})
+
+
+@pytest.mark.parametrize("force", (False, True))
+def test_it_is_put_in_place_however_the_app_closes(closing, force):
+    assert closing.run(force=force) == ["open no"]
+    assert (closing.folder / "log.txt").read_text() == "said\n"
+    assert not (closing.folder / "busy").exists()
+
+
+def test_it_opens_again_only_when_asked(closing):
+    update = updates.Updates()
+    update.folder = closing.folder
+    update.open_again()  # nothing is ready
+    assert closing.run() == ["open no"]
+    update.ready = "2.0"
+    assert closing.run(update.open_again) == ["open yes"]
+    assert closing.run() == ["open no"]
+
+
+def test_it_leaves_an_app_alone_that_was_replaced_meanwhile(closing):
+    def replace():
+        closing.app.rename(closing.app.with_suffix(".old"))
+        closing.app.mkdir()
+
+    assert closing.run(replace) == []
+
+
+def test_two_helpers_never_work_at_once(closing):
+    (closing.folder / "busy").write_text(str(os.getpid()))
+    assert closing.run() == []
+    (closing.folder / "busy").write_text("999999999")  # left behind by a Mac that was switched off
+    assert closing.run() == ["open no"]
+
+
+def test_it_gives_up_after_two_tries(github, closing):
+    github.release("v2.0")
+    for ready in ("2.0", "2.0", ""):
+        update = updates.Updates()
+        update.check()
+        assert update.ready == ready
+        closing.run()
+    github.release("v2.1")
+    update.check()
+    assert update.ready == "2.1"  # the next version gets its own chance
+
+
+def test_only_one_helper_waits(monkeypatch):
     started = []
     monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
-    updates.Updates().finish()
-    assert not started  # nothing to do
-    for count in (1, 2, 2):  # it gives up after two tries that changed nothing
-        update = updates.Updates()
-        github.release("v2.0")
-        update.check()
-        update.reopen = count == 1
-        update.finish()
-        update.finish()
-        assert len(started) == count
-    (command, options), second = started
-    assert command[0] == "/bin/bash" and command[1].endswith("install.sh")
-    assert options["env"]["CHESS_RECORDER_URL"].endswith("Application%20Support/update")
-    assert options["start_new_session"] and options["env"]["CHESS_RECORDER_OPEN"] == "yes"
-    assert second[1]["env"]["CHESS_RECORDER_OPEN"] == "no"
+    update = updates.Updates()
+    update._wait_for_the_end()
+    update._wait_for_the_end()
+    (command, options), = started
+    assert command[4] == str(os.getpid()) and command[6].endswith("Resources/install.sh")
+    assert options["start_new_session"] and options["env"]["CHESS_RECORDER_URL"].startswith("file://")

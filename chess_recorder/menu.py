@@ -160,7 +160,7 @@ class Menu(QWidget):
         self._frames.stop()
         event.accept()
         if self._gone() < 1:
-            QApplication.quit()
+            QApplication.exit()
 
     # -------------------------------------------------------------- painting
 

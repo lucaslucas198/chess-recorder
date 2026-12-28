@@ -1,7 +1,8 @@
 """Keeps the installed Mac app up to date.
 
-Asks GitHub for the newest version, downloads it in the background and checks it. It is
-put in place by the same install.sh that people paste into Terminal, once the app closes.
+Asks GitHub for the newest version, downloads it in the background and checks it. A helper
+beside the app waits until it is gone, however it was closed, and puts the new version in place
+with the same install.sh that people paste into Terminal.
 """
 from __future__ import annotations
 
@@ -22,7 +23,24 @@ from .permissions import MAC
 PAGE = "https://github.com/lucaslucas198/chess-recorder/"
 LATEST = "https://api.github.com/repos/lucaslucas198/chess-recorder/releases/latest"
 FIRST, EVERY = 5, 6 * 3600  # seconds until it asks, and then between two times
+FILE = "Chess-Recorder-Apple-Silicon.dmg"
 TRIES = 2  # an update that can't be put in place must not be tried for ever
+
+
+# Runs on its own, so it also works when the app crashes or is forced to quit.
+HELPER = """
+pid=$1 folder=$2 script=$3 app=$4
+was=$(ls -di "$app")
+while kill -0 "$pid" 2>/dev/null; do sleep 0.3; done
+cd "$folder" && [ -f version ] || exit 0
+[ "$(ls -di "$app")" = "$was" ] || exit 0  # someone else has replaced the app meanwhile
+[ -f busy ] && kill -0 "$(cat busy)" 2>/dev/null && exit 0
+echo $$ > busy
+cat version >> tries
+open=no; [ -f reopen ] && open=yes; rm -f reopen
+CHESS_RECORDER_OPEN=$open /bin/bash "$script" > log.txt 2>&1
+rm -f busy
+"""
 
 
 def number(version: str) -> Tuple[int, ...]:
@@ -49,19 +67,10 @@ def _digest(path: Path) -> str:
     return f"sha256:{total.hexdigest()}"
 
 
-def _kind() -> str:
-    try:  # asks the chip, as install.sh does
-        chip = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
-                              capture_output=True, text=True, timeout=5).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        chip = ""
-    return "Apple-Silicon" if chip == "1" else "Intel"
-
-
 class Updates:
     def __init__(self) -> None:
         self.ready = ""  # the version that waits to be put in place
-        self.reopen = False
+        self._waiting = False  # the helper runs
         self.folder = store.HOME / "update"
         # A test can point it at a pretend release.
         self._latest = os.environ.get("CHESS_RECORDER_LATEST", LATEST)
@@ -92,13 +101,12 @@ class Updates:
             return
         if version == self.ready or self._tries(version) >= TRIES:
             return
-        name = f"Chess-Recorder-{_kind()}.dmg"
-        file = next((a for a in release.get("assets", []) if a.get("name") == name), None)
+        file = next((a for a in release.get("assets", []) if a.get("name") == FILE), None)
         digest = str((file or {}).get("digest") or "")
         url = str((file or {}).get("browser_download_url") or "")
         if not (url.startswith(self._pages) and digest.startswith("sha256:")):
             return
-        target = self.folder / name
+        target = self.folder / FILE
         if not (target.exists() and _digest(target) == digest):
             shutil.rmtree(self.folder, ignore_errors=True)
             self.folder.mkdir(parents=True)
@@ -107,24 +115,35 @@ class Updates:
                 part.unlink(missing_ok=True)
                 return
             part.rename(target)
+        (self.folder / "version").write_text(version + "\n")
+        self._wait_for_the_end()
         self.ready = version
 
-    @staticmethod
-    def _tries(version: str) -> int:
-        tried = store.load(store.SETTINGS).get("update_tried")
-        return tried[1] if isinstance(tried, list) and tried[:1] == [version] else 0
+    def _tries(self, version: str) -> int:
+        try:
+            return (self.folder / "tries").read_text().split().count(version)
+        except OSError:
+            return 0
 
-    def finish(self) -> None:
-        """The app closes. Put the new version in place, and open it if that was asked for."""
+    def _wait_for_the_end(self) -> None:
+        if self._waiting:
+            return  # it takes whatever version is there in the end
+        self._waiting = True
+        contents = Path(sys.executable).resolve().parents[1]
+        subprocess.Popen(
+            ["/bin/bash", "-c", HELPER, "update", str(os.getpid()), str(self.folder),
+             str(contents / "Resources" / "install.sh"), str(contents.parent)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, cwd="/",
+            env={**os.environ, "CHESS_RECORDER_URL": self.folder.as_uri()})
+
+    def open_again(self) -> None:
+        """The app closes to be updated, and should come back."""
+        try:
+            if self.ready:
+                (self.folder / "reopen").touch()
+        except OSError:  # the folder is gone: then it just closes
+            pass
+
+    def stop(self) -> None:
         self._over.set()
-        if not self.ready:
-            return
-        store.update(store.SETTINGS, update_tried=[self.ready, self._tries(self.ready) + 1])
-        script = Path(sys.executable).resolve().parents[1] / "Resources" / "install.sh"
-        with (self.folder / "log.txt").open("wb") as log:
-            subprocess.Popen(
-                ["/bin/bash", str(script)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                start_new_session=True, cwd="/",
-                env={**os.environ, "CHESS_RECORDER_URL": self.folder.as_uri(),
-                     "CHESS_RECORDER_OPEN": "yes" if self.reopen else "no"})
-        self.ready = ""

@@ -417,7 +417,7 @@ class Window(Pane):
             self.update_button.setVisible(bool(text))
 
     def _update_now(self) -> None:
-        self.updates.reopen = True
+        self.updates.open_again()
         self.close()
 
     def _name_corrections(self) -> None:
@@ -1004,7 +1004,7 @@ class Window(Pane):
         if self.controller.engine:
             self.controller.engine.close()
         event.accept()
-        QApplication.quit()
+        QApplication.exit()  # quit() would ask the Mac to close the app, which it may be doing already
 
 
 def _board_area(board: Rect, searched: QRectF) -> QRectF:
@@ -1029,7 +1029,7 @@ def main() -> int:
     saved, windows = store.load(SETTINGS), []
     updates = Updates()  # from the very start, so that a fix gets through whatever happens next
     updates.start()
-    app.aboutToQuit.connect(updates.finish)
+    app.aboutToQuit.connect(updates.stop)
 
     def start() -> None:
         store.update(SETTINGS, welcomed=True)

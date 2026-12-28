@@ -67,8 +67,10 @@ main() {
     echo "Chess Recorder needs macOS 14 or newer."; exit 1
   fi
   # Asks the chip itself: a Terminal running under Rosetta would claim to be Intel.
-  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then kind=Apple-Silicon; else kind=Intel; fi
-  url="${CHESS_RECORDER_URL:-https://github.com/lucaslucas198/chess-recorder/releases/latest/download}/Chess-Recorder-$kind.dmg"
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]; then
+    echo "Chess Recorder needs a Mac with Apple silicon (M1 or newer)."; exit 1
+  fi
+  url="${CHESS_RECORDER_URL:-https://github.com/lucaslucas198/chess-recorder/releases/latest/download}/Chess-Recorder-Apple-Silicon.dmg"
 
   work=$(mktemp -d)
   trap 'hdiutil detach -quiet "$work/disk" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -91,12 +93,13 @@ main() {
     ditto "$work/disk/Chess Recorder.app" "$new/Chess Recorder.app"
   fi
   codesign --verify --deep --strict "$new/Chess Recorder.app"
-  pkill -x "Chess Recorder" && sleep 1 || true
-  rm -rf "$app"
-  mv "$new/Chess Recorder.app" "$app"
+  running=no
+  if pkill -x "Chess Recorder"; then running=yes; sleep 1; fi
+  if [ -e "$app" ]; then mv "$app" "$new/old.app"; fi  # if the Mac forbids this, nothing has changed
+  mv "$new/Chess Recorder.app" "$app" || { mv "$new/old.app" "$app"; exit 1; }
   rm -rf "$new"
   remove_other_copies "$app" || true  # the new one is in place, whatever happens here
-  if [ "${CHESS_RECORDER_OPEN:-yes}" = no ]; then echo "Installed in $folder."; return; fi
+  if [ "${CHESS_RECORDER_OPEN:-yes}" = no ] && [ $running = no ]; then echo "Installed in $folder."; return; fi
   echo "Installed in $folder. Opening it…"
   open "$app"
 }

@@ -134,11 +134,11 @@ class Welcome(Pane):
             self.close()
             return
         permissions.restart()
-        QApplication.quit()
+        QApplication.exit()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         started = permissions.can_see_screen() and not self._timer.isActive()
         self._timer.stop()
         event.accept()
         if not started:
-            QApplication.quit()
+            QApplication.exit()
