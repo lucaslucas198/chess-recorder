@@ -20,7 +20,8 @@ function Round($version, $close, $open) {
   $env:CHESS_RECORDER_LATEST = 'file:///' + (Join-Path $work 'latest').Replace('\', '/')
   "before: $(Version)"
   if (-not (Running)) { Start-Process $app }
-  if (-not (Until 90 { Test-Path "$home2\update\version" })) { throw 'It never fetched the new version' }
+  $note = "$home2\update\version"  # it may still hold the one before
+  if (-not (Until 90 { (Test-Path $note) -and (Get-Content $note) -eq $version })) { throw 'It never fetched the new version' }
   Start-Sleep 4
   if ($open) { New-Item "$home2\update\reopen" -ItemType File | Out-Null }
   if ($close -eq 'kill') { Running | Stop-Process -Force } else { Running | ForEach-Object { $_.CloseMainWindow() } | Out-Null }

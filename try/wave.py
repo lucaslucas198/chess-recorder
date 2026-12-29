@@ -25,6 +25,11 @@ if sys.platform=="darwin":
                 if len(mine)<4: return False
                 mine[:]=[w]; return False
             c.position=(w[0]+x,w[1]+y); mine[:]=[(w[0]+x,w[1]+y)]
+elif sys.platform=="win32":
+    import ctypes as C
+    from pynput.mouse import Controller; c=Controller(); where=lambda:c.position; unit=1; u=C.windll.user32
+    u.SystemParametersInfoW(4,0,(C.c_int*3)(0,0,0),0); u.SystemParametersInfoW(0x71,0,C.c_void_p(10),0)   # a pixel for a step
+    def move(x,y): u.mouse_event(1,x,y,0,0)
 else:
     from Xlib import X,display; from Xlib.ext import xtest
     d=display.Display(); root=d.screen().root; unit=1

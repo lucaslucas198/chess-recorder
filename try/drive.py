@@ -9,7 +9,7 @@ except ImportError: NSWorkspace=None
 import mss,mss.tools
 def t(): return f"{time.time():.2f}"
 print(t(),"PERM screen",permissions.can_see_screen(),"mouse",permissions.can_use_mouse(),flush=True)
-app=QApplication([]); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
+app=QApplication([]); A.dress(app); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
 LATER=[0]
 def at(ms,f): QTimer.singleShot(ms+LATER[0],f)
 w=A.Window(); menu=A.Menu(w.place,w.begin); LATER[0]=0
@@ -77,7 +77,7 @@ def drag():
 from chess_recorder.openings import gambits
 gambit_key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
-    at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
+    at(3000,lambda:(w._pace_moved(.3,.3),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
 elif "speed" in sys.argv:
     # how long from their piece landing to our move, at several speeds
@@ -141,20 +141,20 @@ c=Controller(); c.press(Key.esc); time.sleep(.05); c.release(Key.esc)
     try:
         import Quartz; print("may hear keys:",Quartz.CGPreflightListenEventAccess(),"suppression call:",hasattr(Quartz,"CGSetLocalEventsSuppressionInterval"),flush=True)
     except ImportError: pass
-    at(2000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.minimum()),w._pace_moved(3.0),w.auto.setChecked(True)))
+    at(2000,lambda:(w._pace_moved(3.0,3.0),w.auto.setChecked(True)))
     at(2500,lambda:when_moving(pull)); at(3500,lambda:shot("h1"))
     at(13000,lambda:(print(t(),"SWITCH after the hand: on =",w.auto.isChecked(),flush=True),w.auto.setChecked(True)))
     at(13500,lambda:when_moving(esc))
-    at(24000,lambda:(print(t(),"SWITCH after Esc: on =",w.auto.isChecked(),flush=True),w._pace_moved(0.3)))
+    at(24000,lambda:(print(t(),"SWITCH after Esc: on =",w.auto.isChecked(),flush=True),w._pace_moved(0.3,0.3)))
     at(26000,lambda:w.auto.setChecked(True))
     at(24300,lambda:hand(lambda:(setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y())),print(t(),"RESTS on the switch",flush=True))))
-    at(32500,lambda:w._pace_moved(1.0)); at(33000,lambda:(log("after resting on the switch"),print(t(),"POINTER",M.position,w.auto.mapToGlobal(w.auto.rect().center()),flush=True),when_moving(lambda:hand(lambda:(M.press(Button.left),time.sleep(.09),M.release(Button.left))))))
+    at(32500,lambda:w._pace_moved(1.0,1.0)); at(33000,lambda:(log("after resting on the switch"),print(t(),"POINTER",M.position,w.auto.mapToGlobal(w.auto.rect().center()),flush=True),when_moving(lambda:hand(lambda:(M.press(Button.left),time.sleep(.09),M.release(Button.left))))))
     def when_resting(f):
         s=w.auto.mapToGlobal(w.auto.rect().center())
         if w._moving is not None and w._moving.done() and abs(M.position[0]-s.x())+abs(M.position[1]-s.y())<9: f()
         else: at(10-LATER[0],lambda:when_resting(f))
     at(35500,lambda:(print(t(),"SWITCH after a click during a move: on =",w.auto.isChecked(),flush=True),setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y()))))
-    at(36500,lambda:(w._pace_moved(0.3),w.auto.setChecked(True)))
+    at(36500,lambda:(w._pace_moved(0.3,0.3),w.auto.setChecked(True)))
     at(39500,lambda:when_resting(lambda:(print(t(),"CLICK while resting",flush=True),hand(lambda:(M.press(Button.left),time.sleep(.06),M.release(Button.left))))))
     at(42500,lambda:(print(t(),"SWITCH after a click between moves: on =",w.auto.isChecked(),flush=True),shot("h2"),w.close()))
 elif "lose" in sys.argv:
@@ -172,6 +172,6 @@ else:
     at(9900,lambda:shot("a2"))
     at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
     at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
-    at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w.pace_dial.slider.setValue(w.pace_dial.slider.maximum())))
+    at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w._pace_moved(.3,.3)))
 at(20000 if "lose" in sys.argv else 110000,lambda:(log("no end reached"),shot("late"),w.close()))
 app.exec()
