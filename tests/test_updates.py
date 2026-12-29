@@ -165,9 +165,9 @@ def test_it_gives_up_after_two_tries(github, closing):
     assert update.ready == "2.1"  # the next version gets its own chance
 
 
+@for_macs
 def test_only_one_helper_waits(monkeypatch):
     started = []
-    monkeypatch.setattr(updates, "WINDOWS", False)
     monkeypatch.setenv("_PYI_ARCHIVE_FILE", "/old")
     monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
     update = updates.Updates()

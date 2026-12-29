@@ -55,9 +55,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: Apple-Silicon, path: "*.dmg"}
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt pytest pytest-xdist "pyinstaller>=6.20,<7"
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: python -m pytest -q -n auto
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: packaging/build_windows.ps1
+      - name: Install it the way the README says, then check it
+        run: packaging/check_install.ps1
+      - name: Let it update itself
+        run: packaging/check_update.ps1
+      - name: Remove it again
+        run: packaging/check_removal.ps1
+      - uses: actions/upload-artifact@v4
+        with: {name: Windows, path: Chess-Recorder-Windows.exe}
+
   # A new number in chess_recorder/__init__.py becomes a new download.
   release:
-    needs: [test, build]
+    needs: [test, build, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -71,4 +92,4 @@ jobs:
       - run: |
           tag="v$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' chess_recorder/__init__.py)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already out"; exit 0; fi
-          gh release create "$tag" files/*.dmg --target "$GITHUB_SHA" --title "Chess Recorder ${tag#v}" --notes-file packaging/release.md
+          gh release create "$tag" files/*.dmg files/*.exe --target "$GITHUB_SHA" --title "Chess Recorder ${tag#v}" --notes-file packaging/release.md

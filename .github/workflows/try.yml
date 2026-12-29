@@ -31,8 +31,9 @@ jobs:
         if: always()
         with: {name: "live-${{ matrix.mode || 'white' }}-${{ matrix.scale }}", path: out}
   build:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy: {fail-fast: false, matrix: {os: [windows-latest, windows-2022]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,7 +43,7 @@ jobs:
       - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - run: packaging/build_windows.ps1
       - uses: actions/upload-artifact@v4
-        with: {name: Windows, path: "Chess-Recorder-Windows.exe"}
+        with: {name: "Windows-${{ matrix.os }}", path: "Chess-Recorder-Windows.exe"}
       - name: Install it the way the README says, then check it
         run: packaging/check_install.ps1
       - name: Let it update itself
@@ -54,6 +55,6 @@ jobs:
         env: {PYTHONUTF8: "1"}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: live-exe, path: out}
+        with: {name: "live-exe-${{ matrix.os }}", path: out}
       - name: Remove it again
         run: packaging/check_removal.ps1

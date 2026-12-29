@@ -128,11 +128,11 @@ from pynput.keyboard import Controller,Key
 c=Controller(); c.press(Key.esc); time.sleep(.05); c.release(Key.esc)
 """
     def when_moving(f,tries=[0]):
-        if w._moving is not None and not w._moving.done(): f()
+        if w.controller._playing is not None and not w.controller._playing.done(): f()
         else: at(20-LATER[0],lambda:when_moving(f))
     said=[None]
     def look():
-        n=(w.auto.isChecked(),w.auto_text.isHidden(),bool(w._moving and not w._moving.done()))
+        n=(w.auto.isChecked(),w.auto_text.isHidden(),bool(w.controller._playing and not w.controller._playing.done()))
         if n!=said[0]: said[0]=n; print(t(),"AUTO on",n[0],"| moving",n[2],"|",w.controller.tracker.moves_text()[-24:],"|",w.controller.auto_problem,flush=True)
     L=QTimer(); L.timeout.connect(look); L.start(10)
     def pull():
@@ -151,7 +151,7 @@ c=Controller(); c.press(Key.esc); time.sleep(.05); c.release(Key.esc)
     at(32500,lambda:w._pace_moved(1.0,1.0)); at(33000,lambda:(log("after resting on the switch"),print(t(),"POINTER",M.position,w.auto.mapToGlobal(w.auto.rect().center()),flush=True),when_moving(lambda:hand(lambda:(M.press(Button.left),time.sleep(.09),M.release(Button.left))))))
     def when_resting(f):
         s=w.auto.mapToGlobal(w.auto.rect().center())
-        if w._moving is not None and w._moving.done() and abs(M.position[0]-s.x())+abs(M.position[1]-s.y())<9: f()
+        if (w.controller._playing is None or w.controller._playing.done()) and abs(M.position[0]-s.x())+abs(M.position[1]-s.y())<9: f()
         else: at(10-LATER[0],lambda:when_resting(f))
     at(35500,lambda:(print(t(),"SWITCH after a click during a move: on =",w.auto.isChecked(),flush=True),setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y()))))
     at(36500,lambda:(w._pace_moved(0.3,0.3),w.auto.setChecked(True)))

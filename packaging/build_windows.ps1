@@ -8,6 +8,9 @@ if (-not $Version) { $Version = [regex]::Match((Get-Content chess_recorder/__ini
 pyinstaller --noconfirm --log-level WARN packaging/windows.spec
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
 $app = 'dist/Chess Recorder'
+foreach ($library in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {  # not every Windows has them
+  if (-not (Get-ChildItem $app -Recurse -Filter $library)) { throw "$library is missing" }
+}
 $stockfish = Get-ChildItem engine -Recurse -Filter 'stockfish*.exe' | Select-Object -First 1
 New-Item -ItemType Directory -Force "$app/_internal/engine" | Out-Null
 Copy-Item $stockfish.FullName "$app/_internal/engine/stockfish.exe"
