@@ -411,7 +411,8 @@ class Controller:
         weakened = self.engine.elo is not None
         if step:  # the gambit knows its move, no need to wait
             self._say(describe(board, step.move),
-                      f"{step.gambit.name}, move {step.number} of {step.total}")
+                      f"{step.gambit.name}, move {step.number} of {step.total}" if step.total
+                      else f"{step.gambit.name}, learned reply")
             others = [analysis.move, analysis.second] if analysis else []
             self._suggest(step.move, True, True, now,
                           next((move for move in others if move != step.move), None),

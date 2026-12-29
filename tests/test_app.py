@@ -170,6 +170,10 @@ def test_the_gambit_window(window):
     assert picker.rows and all(r.gambit.white for r in picker.rows.values())
     picker.sides._choose(0)
     picker.choose(row.gambit)
+    usual = [picker.usual.itemAt(i).widget() for i in range(picker.usual.count())]
+    assert usual and usual[0].text().startswith("cxb5")
+    usual[0].click()
+    assert picker.moves[len(row.gambit.moves)] == "c4b5" and "cxb5" in picker.line.text()
     for _ in range(20):
         picker._advance()  # goes round without falling off the end
     picker._by_hand(1), picker._by_hand(-1)

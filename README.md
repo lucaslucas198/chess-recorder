@@ -100,7 +100,10 @@ usually run higher.
 
 **Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
 on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit
-for as long as your opponent goes along. "Sound", "Tricky" and "Risky" come from
+for as long as your opponent goes along. After that it knows what people usually reply and the best
+answer to it: 3,396 answers, learned from the 362,000 times these gambits came up in
+real games and checked by Stockfish. The buttons under
+a gambit show those replies and how often they come; press one to see it played. "Sound", "Tricky" and "Risky" come from
 Stockfish's score.
 
 ![Picking a gambit](docs/gambits.png)

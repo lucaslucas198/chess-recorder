@@ -26,7 +26,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `init/setup.py`: creates `.venv`, downloads Stockfish 19 into `engine/`
 - `chess_recorder/vision.py`: finds the board, learns and reads the pieces
 - `chess_recorder/ai.py`, `pieces.onnx`: network that reads unseen piece sets
-- `chess_recorder/openings.py`, `openings.json`: opening names, gambits, the user's plan
+- `chess_recorder/openings.py`, `openings.json`: opening names, gambits, the user's plan;
+  `replies.json`: what opponents reply to each gambit and the answer (`training/gambits/`)
 - `chess_recorder/gambits.py`: the window for picking gambits; `widgets.py`: switch, segments
 - `chess_recorder/rating.py`, `ratings.onnx`: reads the opponent's rating next to the board
 - `chess_recorder/glass.py`: `Pane`, the see-through base of every window but the menu
@@ -38,7 +39,7 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   to move, without letters: the user didn't like the square written on it)
 - `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
 - `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
-- `training/`: how the `.onnx` files and `openings.json` were made (not used by the app)
+- `training/`: how the `.onnx` and `.json` files were made (not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
 - `chess_recorder/overlay.py`: the click-through arrow, the win bar and the area picker
@@ -49,6 +50,9 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 
 ## Things to know
 
+- A gambit that is on goes before what was learned for another one (`Plan.next`): `Step.total` is 0 for a
+  learned answer. A changed or new gambit in `openings.json` needs `study.py` again, or it has no answers.
+  Learned answers are played at every strength, like the gambit itself.
 - The arrow shows up in screenshots. While it is visible, frames are compared
   with the last clean one, ignoring the pixels it covers. It stays until a piece
   has left its square (`piece_left`) and is hidden before the board is read.

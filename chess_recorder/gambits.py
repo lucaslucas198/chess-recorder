@@ -15,12 +15,13 @@ from PySide6.QtWidgets import (
 
 from .glass import Pane
 from .history import History
-from .openings import Gambit, Plan, search
+from .openings import Gambit, Plan, Reply, replies, search
 from .overlay import GOLD, Arrow, Cell, paint_arrow
 from .vision import cell_of
 from .widgets import Segments, Switch
 
 THUMB = 58
+USUAL = 4  # of their replies, the most common ones
 STEP_MS = 900  # the board plays the line at this pace
 BOARD_COLOURS = {
     "square light": "#ebecd0", "square dark": "#739552",
@@ -148,7 +149,7 @@ class GambitWindow(Pane):
         self._ply = 0
         self.setWindowTitle("Gambits")
         self.setStyleSheet(style)
-        self.resize(840, 600)
+        self.resize(840, 620)
 
         self.find = QLineEdit()
         self.find.setPlaceholderText("Search all openings")
@@ -188,6 +189,9 @@ class GambitWindow(Pane):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, act=action: act())
             steps.addWidget(button, 2 if button is self.pause else 1)
+        self.usual = QHBoxLayout()  # their usual replies; pressing one plays it on the board
+        self.usual.setSpacing(6)
+        self.moves: List[str] = []
         self.idea, self.line = QLabel(), QLabel()
         for label in (self.idea, self.line):
             label.setWordWrap(True)
@@ -198,6 +202,7 @@ class GambitWindow(Pane):
             right.addWidget(widget)
         right.addLayout(steps)
         right.addWidget(self.idea)
+        right.addLayout(self.usual)
         right.addWidget(self.line)
         right.addStretch()
         side = QWidget()
@@ -256,7 +261,7 @@ class GambitWindow(Pane):
             row.mark(key == gambit.key)
         if self.gambit and self.gambit.key == gambit.key:
             return
-        self.gambit, self._ply = gambit, 0
+        self.gambit, self._ply, self.moves = gambit, 0, gambit.moves
         self.name.setText(gambit.name)
         facts = f"You play {'White' if gambit.white else 'Black'}"
         if gambit.rating:  # + 0 turns -0.0 into 0.0
@@ -267,18 +272,42 @@ class GambitWindow(Pane):
         self.idea.setText(gambit.idea)
         self.idea.setVisible(bool(gambit.idea))
         self.line.setText(numbered(gambit))
+        self._show_usual(replies(gambit)[:USUAL])
+        self._draw()
+        self._resume()
+
+    def _show_usual(self, found: List[Reply]) -> None:
+        while self.usual.count():
+            old = self.usual.takeAt(0).widget()
+            old.hide()  # it is only deleted a moment later
+            old.deleteLater()
+        after = position(self.gambit)
+        for reply in found:
+            san = after.san(chess.Move.from_uci(reply.move))
+            button = QPushButton(san if reply.share is None else f"{san}  {reply.share:.0%}")
+            button.setObjectName("soft")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip("What they play next, and how often. Press it to see your answer.")
+            button.clicked.connect(lambda _checked=False, r=reply: self._go_on(r))
+            self.usual.addWidget(button, 1)
+
+    def _go_on(self, reply: Reply) -> None:
+        """Plays their reply and what comes after it."""
+        self.moves = self.gambit.moves + reply.line
+        self.line.setText(numbered(self.gambit._replace(moves=self.moves)))
+        self._ply = len(self.gambit.moves)
         self._draw()
         self._resume()
 
     def _draw(self) -> None:
-        board = position(self.gambit, self._ply)
+        board = position(self.gambit._replace(moves=self.moves), self._ply)
         coming = None
-        if self._ply < len(self.gambit.moves) and board.turn == self.gambit.white:
-            coming = chess.Move.from_uci(self.gambit.moves[self._ply])
+        if self._ply < len(self.moves) and board.turn == self.gambit.white:
+            coming = chess.Move.from_uci(self.moves[self._ply])
         self.board.show_position(board, self.gambit.white, coming)
 
     def _advance(self) -> None:
-        if self._ply >= len(self.gambit.moves) + 2:  # rests on the last position a while
+        if self._ply >= len(self.moves) + 2:  # rests on the last position a while
             self._ply = 0
         else:
             self._ply += 1
@@ -286,7 +315,7 @@ class GambitWindow(Pane):
 
     def _by_hand(self, step: int) -> None:
         self._stop()
-        self._ply = min(len(self.gambit.moves), max(0, min(self._ply, len(self.gambit.moves)) + step))
+        self._ply = min(len(self.moves), max(0, min(self._ply, len(self.moves)) + step))
         self._draw()
 
     def _pause(self) -> None:

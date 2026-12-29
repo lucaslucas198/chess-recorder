@@ -7,7 +7,7 @@ import pytest
 from chess_recorder.controller import MOUSE_TIME, WAY_BACK, Controller, Options
 from chess_recorder.engine import Analysis
 from chess_recorder.history import History
-from chess_recorder.openings import gambits
+from chess_recorder.openings import gambits, replies
 from chess_recorder.overlay import Arrow, arrow_mask
 from chess_recorder.tracker import GameTracker
 from chess_recorder.vision import square_at
@@ -353,8 +353,16 @@ def test_plays_a_gambit_that_is_switched_on(make):
         clock.run(0.7)
         site.board.push_san(theirs)
     clock.run(0.7)
-    assert not site.gambit and site.arrow  # past the gambit, Stockfish takes over
+    answer = next(r for r in replies(alien) if r.move == "e8f7").answer
+    assert controller.move.uci() == answer and site.gambit
+    assert controller.detail == "Alien Gambit, learned reply"
     assert controller.opening == "Caro-Kann Defense: Alien Gambit"
+    site.board.push_uci(answer)
+    clock.run(0.7)
+    site.board.push(next(m for m in site.board.legal_moves  # one nobody plays
+                         if site.board.san(m) in ("a5", "Rh7", "Na6", "Qa5")))
+    clock.run(0.7)
+    assert not site.gambit and site.arrow  # Stockfish takes over
 
 
 def test_leaves_the_gambit_when_they_play_something_else(make):

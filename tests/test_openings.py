@@ -1,7 +1,7 @@
 import chess
 import pytest
 
-from chess_recorder.openings import Plan, gambits, opening_name, search
+from chess_recorder.openings import Plan, gambits, opening_name, replies, search
 
 
 def named(name):
@@ -77,3 +77,40 @@ def test_search_for_one_side():
 def test_no_gambit_is_there_twice():
     assert len({g.key for g in gambits()}) == len({g.name for g in gambits()}) == len(gambits())
     assert all(g.score is not None and g.idea and g.against for g in gambits())
+
+
+def test_every_gambit_has_answers_to_their_usual_replies():
+    def walk(board, found, ours):
+        assert sum(r.share or 0 for r in found) <= 1.01
+        for reply in found:
+            board.push(board.parse_uci(reply.move))  # raises when it is not legal
+            assert board.turn == ours
+            board.push(board.parse_uci(reply.answer))
+            walk(board, reply.then, ours)
+            board.pop()
+            board.pop()
+    for gambit in gambits():
+        board = chess.Board()
+        for uci in gambit.moves:
+            board.push_uci(uci)
+        found = replies(gambit)
+        assert found, gambit.name
+        walk(board, found, gambit.white)
+
+
+def test_goes_on_after_the_gambit():
+    kings = named("King's Gambit")
+    plan, board = Plan([kings.key]), chess.Board()
+    for uci in kings.moves + ["e5f4"]:
+        board.push_uci(uci)
+    step = plan.next(board)
+    assert step.gambit == kings and not step.total
+    # A gambit that is on goes before what was learned for another one.
+    bishops, knights = named("Bishop's Gambit"), named("Kieseritzky Gambit")
+    for other, move in ((bishops, "f1c4"), (knights, "g1f3")):
+        both = Plan([other.key, kings.key])
+        assert both.next(board).move.uci() == move and both.next(board).total
+
+
+def test_an_opening_from_the_search_has_no_learned_answers():
+    assert replies(next(g for g in search("najdorf") if not g.idea)) == []

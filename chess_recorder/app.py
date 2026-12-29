@@ -776,8 +776,9 @@ class Window(Pane):
         self._say(c.title, c.auto_problem or c.detail, piece,
                   "" if c.engine and not c.engine.error else "Choose Stockfish")
         board = c.tracker.board
+        step = self.plan.next(board)
         self._offer([] if c.lost or not c.engine or board.turn != c.bottom
-                    or self.plan.next(board)
+                    or step and step.total
                     else self.history.best_first(self.plan.offers(board)))
         name = "" if c.lost else c.opening
         if name != self.opening.toolTip():
