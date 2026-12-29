@@ -89,11 +89,14 @@ speed. Stockfish thinks inside that time, so very fast settings leave it less.
 
 - **Full**: the best Stockfish can do.
 - **Match them**: a little better than your opponent. The app reads their rating on the screen and
-  plays 100 points above it, which wins a bit more than six points out of ten.
+  plays 100 points above it, which should win about six points out of ten.
 - **Set Elo**: any number from 400 to 3190, with the slider or by typing it.
 
-The numbers are on the scale of chess engines. Chess sites each have their own scale, so the same
-number there can feel stronger or weaker.
+The numbers mean **Chess.com** ratings. They come from about 25,000 positions out of 4,000 real rated
+games there, blitz and rapid: at 1200 the app gives away as much as 1200 players do in the same
+positions. On games that were not used for this it is 9% off on average (it was 26% before). It is
+least certain above 2700. On other sites the same number can mean something else; Lichess ratings
+usually run higher.
 
 **Gambits** has 85 to pick from, 50 for White and 35 for Black, each played through
 on a small board, plus a search through 3,865 opening lines. The arrow turns orange and follows the gambit

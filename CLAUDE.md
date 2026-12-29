@@ -74,7 +74,9 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   that it ends on time; `_behind` makes up for a computer that is slower at it. Whatever is added in
   between must fit in, not come on top. Below `QUICK` the app looks more often.
 - Three strengths: Full is everything Stockfish has (`BEST_THINK_TIME`), Match them is `A_LITTLE`
-  above the opponent's rating, Set Elo is the number itself.
+  above the opponent's rating, Set Elo is the number itself. The numbers are Chess.com ratings (the user
+  chose that site); `strength_of` turns them into the engine's own scale. It matches how much players
+  of that rating give away, measured with `training/strength/`. It does not copy which moves they make.
 - Below full strength the engine's lines show the best move, not the one it picks;
   only the final answer counts for the arrow.
 - The user's men are always at the bottom. The side is worked out on every

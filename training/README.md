@@ -16,6 +16,18 @@ some of the Lichess sets are licensed for non-commercial use only.
 
 Needs `torch onnx numpy opencv-python-headless PySide6`.
 
+## Strength
+
+`strength/` found out how strong the engine has to be for a rating on Chess.com (`PLAYERS` in
+`engine.py`). Games are not included; no player names are stored.
+
+1. `collect.py 150 2400` gathers rated games from Chess.com's public data service.
+2. `measure.py GAMES PART PARTS SECONDS PER_GAME OUT` takes positions from them and notes how much
+   winning chance the player's move gave away, and how much each level of the app gives away there.
+3. `fit.py` finds the level that gives away as much as the players, rating by rating.
+
+Needs `requests chess numpy`.
+
 ## Ratings and openings
 
 - `ratings.py FONTS ratings.onnx 20` makes `ratings.onnx`, which reads the opponent's rating.
