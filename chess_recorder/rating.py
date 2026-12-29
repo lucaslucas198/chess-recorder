@@ -34,7 +34,7 @@ class Line(NamedTuple):
 
 class RatingReader:
     def __init__(self, model: Path = MODEL) -> None:
-        self._net = cv2.dnn.readNetFromONNX(str(model))
+        self._net = cv2.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))  # see ai.py
 
     def read(self, above: Optional[np.ndarray], beside: Optional[np.ndarray],
              unit: float) -> Optional[int]:

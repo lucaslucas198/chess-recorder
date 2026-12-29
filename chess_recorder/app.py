@@ -31,7 +31,7 @@ from .menu import Menu
 from .openings import Gambit, Plan
 from .overlay import BLUE, GOLD, PURPLE, AreaPicker, Arrow, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
-from .screen import Capture, Escape, Mouse, button_down, to_logical, to_native
+from .screen import Capture, Escape, Mouse, NoPicture, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .updates import Updates
@@ -736,6 +736,8 @@ class Window(Pane):
             return
         try:
             self._step(now)
+        except NoPicture:  # it comes back by itself
+            pass
         except Exception as error:
             self._toggle(paused=True)
             self._say("Something went wrong", f"Press Resume to try again. Reason: {error}")
@@ -1006,7 +1008,7 @@ def _board_area(board: Rect, searched: QRectF) -> QRectF:
 
 
 def main() -> int:
-    if sys.platform == "win32":  # or the taskbar shows Python's icon
+    if permissions.WINDOWS:  # or the taskbar shows Python's icon
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(permissions.APP_ID)
@@ -1015,6 +1017,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Chess Recorder")
     app.setWindowIcon(app_icon())
+    if permissions.WINDOWS and hasattr(app.styleHints(), "setColorScheme"):
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # or the title bars are white
     app.setQuitOnLastWindowClosed(False)  # the window hides while an area is picked
     if "--self-test" in sys.argv:
         from .selftest import run

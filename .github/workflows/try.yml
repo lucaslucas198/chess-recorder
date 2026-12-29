@@ -1,0 +1,49 @@
+name: Try Windows
+on: {push: {branches: [try-windows]}}
+permissions: {contents: read}
+concurrency: {group: try-windows, cancel-in-progress: true}
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt pytest pytest-xdist
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: python -m pytest -q -n auto
+        env: {QT_QPA_PLATFORM: offscreen}
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {mode: ["", black, fast, wave, hand, lose]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: bash try/run.sh out python ${{ matrix.mode }}
+        shell: bash
+        env: {PYTHONUTF8: "1"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "live-${{ matrix.mode || 'white' }}", path: out}
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt "pyinstaller>=6.20,<7"
+      - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: packaging/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with: {name: Windows, path: "Chess-Recorder-Windows.exe"}
+      - name: Install it the way the README says, then check it
+        run: packaging/check_install.ps1
+      - name: Let it update itself
+        run: packaging/check_update.ps1

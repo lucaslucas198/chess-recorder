@@ -23,7 +23,8 @@ MIN_SURE_BY_RULES = 0.2  # enough where the rules struck out the first choice
 
 class AiReader:
     def __init__(self, model: Path = MODEL) -> None:
-        self._net = cv2.dnn.readNetFromONNX(str(model))
+        # As bytes: OpenCV can't open a path with letters like é on Windows.
+        self._net = cv2.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))
         self._cells = np.zeros((64, 1, 1, 3), np.uint8)
         self._table = np.zeros((64, len(LABELS)))
 
