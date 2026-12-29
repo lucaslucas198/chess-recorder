@@ -1,0 +1,19 @@
+name: The real install line
+on: {push: {branches: [try-windows], paths: [".github/workflows/line.yml"]}}
+permissions: {contents: read}
+jobs:
+  line:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy: {fail-fast: false, matrix: {os: [windows-latest, windows-2022]}}
+    steps:
+      - shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/install.ps1 | iex
+          Start-Sleep 8
+          $app = Get-Process 'Chess Recorder' -ErrorAction Stop
+          "Runs: $($app.Path) $($app.MainModule.FileVersionInfo.ProductVersion)"
+          $app | Stop-Process -Force
+          $run = Start-Process $app.Path '--self-test' -PassThru -Wait
+          Get-Content "$env:APPDATA\Chess Recorder\self-test.txt"
+          if ($run.ExitCode -ne 0) { exit 1 }

@@ -1,5 +1,5 @@
 name: Try Windows
-on: {push: {branches: [try-windows]}}
+on: {push: {branches: [try-windows], paths-ignore: [".github/workflows/line.yml"]}}
 permissions: {contents: read}
 concurrency: {group: try-windows, cancel-in-progress: true}
 jobs:
