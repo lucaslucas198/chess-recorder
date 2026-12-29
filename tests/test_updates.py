@@ -10,6 +10,9 @@ import pytest
 
 from chess_recorder import store, updates
 
+PACKAGING = Path(__file__).resolve().parent.parent / "packaging"
+for_macs = pytest.mark.skipif(os.name == "nt", reason="for Macs")
+
 
 @pytest.fixture
 def github(tmp_path, monkeypatch):
@@ -113,6 +116,7 @@ def closing(tmp_path):
     return type("Closing", (), {"run": staticmethod(run), "folder": folder, "app": app})
 
 
+@for_macs
 @pytest.mark.parametrize("force", (False, True))
 def test_it_is_put_in_place_however_the_app_closes(closing, force):
     assert closing.run(force=force) == ["open no"]
@@ -120,6 +124,7 @@ def test_it_is_put_in_place_however_the_app_closes(closing, force):
     assert not (closing.folder / "busy").exists()
 
 
+@for_macs
 def test_it_opens_again_only_when_asked(closing):
     update = updates.Updates()
     update.folder = closing.folder
@@ -130,6 +135,7 @@ def test_it_opens_again_only_when_asked(closing):
     assert closing.run() == ["open no"]
 
 
+@for_macs
 def test_it_leaves_an_app_alone_that_was_replaced_meanwhile(closing):
     def replace():
         closing.app.rename(closing.app.with_suffix(".old"))
@@ -138,6 +144,7 @@ def test_it_leaves_an_app_alone_that_was_replaced_meanwhile(closing):
     assert closing.run(replace) == []
 
 
+@for_macs
 def test_two_helpers_never_work_at_once(closing):
     (closing.folder / "busy").write_text(str(os.getpid()))
     assert closing.run() == []
@@ -145,6 +152,7 @@ def test_two_helpers_never_work_at_once(closing):
     assert closing.run() == ["open no"]
 
 
+@for_macs
 def test_it_gives_up_after_two_tries(github, closing):
     github.release("v2.0")
     for ready in ("2.0", "2.0", ""):
@@ -157,6 +165,7 @@ def test_it_gives_up_after_two_tries(github, closing):
     assert update.ready == "2.1"  # the next version gets its own chance
 
 
+@for_macs
 def test_only_one_helper_waits(monkeypatch):
     started = []
     monkeypatch.setenv("_PYI_ARCHIVE_FILE", "/old")
@@ -168,3 +177,59 @@ def test_only_one_helper_waits(monkeypatch):
     assert command[4] == str(os.getpid()) and command[6].endswith("Resources/install.sh")
     assert options["start_new_session"] and options["env"]["CHESS_RECORDER_URL"].startswith("file://")
     assert "_PYI_ARCHIVE_FILE" not in options["env"]
+
+
+def test_the_helper_on_windows(monkeypatch, tmp_path):
+    started = []
+    monkeypatch.setenv("_PYI_ARCHIVE_FILE", "old")
+    monkeypatch.setattr(updates, "WINDOWS", True)
+    monkeypatch.setattr(updates.sys, "_MEIPASS", str(PACKAGING), raising=False)
+    monkeypatch.setattr(store, "HOME", tmp_path)
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
+    update = updates.Updates()
+    update._wait_for_the_end()
+    update._wait_for_the_end()
+    (command, options), = started
+    script = command[command.index("-File") + 1]
+    assert Path(script).parent == tmp_path and Path(script).exists()  # not the one it replaces
+    assert command[command.index("-File") + 2:] == [
+        str(os.getpid()), str(update.folder), updates.sys.executable, str(update.folder / updates.FILE)]
+    assert "_PYI_ARCHIVE_FILE" not in options["env"]
+
+
+@pytest.fixture
+def closing_on_windows(tmp_path):
+    """Runs update.ps1 beside a pretend app, with a pretend setup."""
+    folder = tmp_path / "J\u00f3zef's update"
+    folder.mkdir()
+    app, setup, ran = tmp_path / "app.exe", tmp_path / "setup.cmd", tmp_path / "ran"
+    app.write_bytes(b"old")
+    setup.write_text(f'@echo ran >> "{ran}"\r\n')
+    (folder / "version").write_text("2.0\n")
+
+    def run(meanwhile=lambda: None):
+        pretend = subprocess.Popen(["ping", "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        helper = subprocess.Popen([
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            str(PACKAGING / "update.ps1"), str(pretend.pid), str(folder), str(app), str(setup)])
+        time.sleep(4)
+        assert helper.poll() is None and not ran.exists()  # not while it is open
+        meanwhile()
+        pretend.kill()
+        helper.wait(30)
+        done = ran.exists()
+        ran.unlink(missing_ok=True)
+        return done
+
+    return type("Closing", (), {"run": staticmethod(run), "folder": folder, "app": app})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="for Windows")
+def test_windows_puts_it_in_place(closing_on_windows):
+    this = closing_on_windows
+    assert this.run()
+    assert (this.folder / "tries").read_text().split() == ["2.0"]
+    assert not (this.folder / "busy").exists()
+    assert not this.run(lambda: this.app.write_bytes(b"someone else's"))
+    (this.folder / "busy").write_text(str(os.getpid()))
+    assert not this.run()  # two never work at once

@@ -22,6 +22,7 @@ from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QScreen
 
 MAC = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
 Point = Tuple[float, float]
 
 
@@ -40,8 +41,15 @@ def to_logical(rect: QRectF, screen: QScreen) -> QRectF:
     return QRectF(origin + (rect.topLeft() - origin) / k, rect.size() / k)
 
 
+class NoPicture(Exception):
+    """Windows shows nothing for now: the lock screen, or a question about administrator rights."""
+
+
 class Capture:
     def __init__(self) -> None:
+        self._open()
+
+    def _open(self) -> None:
         # Newer mss releases have an MSS class; older ones only have mss.mss().
         self._mss = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
 
@@ -52,9 +60,15 @@ class Capture:
             shot = self._mss.grab(area)
             return np.asarray(shot)[:, :, :3].copy()
         except Exception:
-            if not MAC:
+            if MAC:
+                return self._grab_with_screencapture(area)
+            if not WINDOWS:
                 raise
-            return self._grab_with_screencapture(area)
+        try:  # another screen or resolution makes the old connection useless
+            self._open()
+            return np.asarray(self._mss.grab(area))[:, :, :3].copy()
+        except Exception as error:
+            raise NoPicture(str(error)) from error
 
     def grab_sharp(self, x: float, y: float, width: float, height: float) -> np.ndarray:
         """Like `grab`, with every pixel of a Retina screen. Slow: not for the main loop."""
@@ -83,10 +97,10 @@ def _button_probe() -> Callable[[], bool]:
 
         state = Quartz.kCGEventSourceStateCombinedSessionState
         return lambda: bool(Quartz.CGEventSourceButtonState(state, Quartz.kCGMouseButtonLeft))
-    if sys.platform == "win32":
-        import ctypes
+    if WINDOWS:
+        from .windows import main_button_down
 
-        return lambda: bool(ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000)
+        return main_button_down
     from Xlib import X, display
 
     root = display.Display().screen().root
@@ -114,10 +128,10 @@ def _escape_probe() -> Callable[[], bool]:
 
         state = Quartz.kCGEventSourceStateCombinedSessionState
         return lambda: bool(Quartz.CGEventSourceKeyState(state, 53))
-    if sys.platform == "win32":
-        import ctypes
+    if WINDOWS:
+        from .windows import escape_down
 
-        return lambda: bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+        return escape_down
     from Xlib import display
 
     link = display.Display()
@@ -202,6 +216,10 @@ class Mouse:
                 Quartz.CGSetLocalEventsSuppressionInterval(0.0)
             except Exception:
                 pass
+        elif WINDOWS:
+            from .windows import act
+
+            self._act = act
 
     def play(self, start: Point, end: Point, promotion: Optional[Point], drag: bool) -> None:
         with self._away():

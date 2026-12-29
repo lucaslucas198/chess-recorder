@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Optional, Tuple
 
-from .permissions import MAC
+from .permissions import MAC, WINDOWS
 
 _previous = None
 
@@ -72,8 +72,12 @@ _awake = None
 
 
 def stay_awake(on: bool) -> None:
-    """A Mac lets the timers of an app that isn't in front run late. Not while we play."""
+    """Systems let the timers of an app that isn't in front run late. Not while we play."""
     global _awake
+    if WINDOWS:
+        from .windows import on_time
+
+        on_time(on)
     if not MAC or on == (_awake is not None):
         return
     try:

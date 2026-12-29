@@ -1,6 +1,6 @@
 ---
 name: release
-description: Test the chess app and publish a new version of the Mac download. Use when changes are ready to go out to the user.
+description: Test the chess app and publish a new version of the Mac and Windows downloads. Use when changes are ready to go out to the user.
 ---
 
 # Release a new version
@@ -15,9 +15,9 @@ description: Test the chess app and publish a new version of the Mac download. U
 5. If a speed-up changed code: compare old and new answers on the same pictures; none may differ.
 6. Update `README.md`, `CLAUDE.md` and the pictures in `docs/`.
 7. Raise `__version__` in `chess_recorder/__init__.py`, commit and push to `main`. Without
-   `[skip ci]` in the message GitHub tests on a Mac, builds the download and publishes it.
+   `[skip ci]` in the message GitHub tests on a Mac and on Windows, builds both downloads and publishes them.
 8. Watch the run until the release is out: `gh run list --branch main`. "Not acquired" means no Mac
    was free: run the failed jobs again.
-9. Download the `.dmg` file from the release and compare its checksum with the release page.
+9. Download the `.dmg` and the `.exe` from the release and compare their checksums with the release page.
 10. Tell the user in plain words what changed, give the install line, and say that macOS asks for
     both permissions again.

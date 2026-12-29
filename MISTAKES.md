@@ -2,6 +2,10 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **Windows hid mistakes that only a real Windows shows.** White title bars, networks that would not
+  load from a folder with special letters, and a check that looked before the update was there. Rule:
+  a new system is tried on that system, with the installed app and a look at the pictures, before
+  anybody is told it works.
 - **Auto-play gave up whenever the user moved the mouse.** Letting go was meant as a courtesy, but
   they wanted to go on using the mouse while it plays. Rule: "don't lock my mouse" means both work at
   once. Test it with a mouse that never keeps still, for whole games.

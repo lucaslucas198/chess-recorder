@@ -1,8 +1,9 @@
-"""Keeps the installed Mac app up to date.
+"""Keeps the installed app up to date.
 
 Asks GitHub for the newest version, downloads it in the background and checks it. A helper
-beside the app waits until it is gone, however it was closed, and puts the new version in place
-with the same install.sh that people paste into Terminal.
+beside the app waits until it is gone, however it was closed, and puts the new version in place:
+on a Mac with the same install.sh that people paste into Terminal, on Windows by running the
+new version's own setup (packaging/update.ps1).
 """
 from __future__ import annotations
 
@@ -18,12 +19,15 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from . import __version__, store
-from .permissions import MAC
+from .permissions import MAC, WINDOWS
 
 PAGE = "https://github.com/lucaslucas198/chess-recorder/"
 LATEST = "https://api.github.com/repos/lucaslucas198/chess-recorder/releases/latest"
 FIRST, EVERY = 5, 6 * 3600  # seconds until it asks, and then between two times
-FILE = "Chess-Recorder-Apple-Silicon.dmg"
+FILE = "Chess-Recorder-Windows.exe" if WINDOWS else "Chess-Recorder-Apple-Silicon.dmg"
+SYSTEM = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
+CURL = str(SYSTEM / "curl.exe") if WINDOWS else "/usr/bin/curl"
+HIDDEN = {"creationflags": 0x08000000} if WINDOWS else {}  # or a black window flashes up
 TRIES = 2  # an update that can't be put in place must not be tried for ever
 
 
@@ -50,10 +54,10 @@ def number(version: str) -> Tuple[int, ...]:
 
 
 def _curl(*options: str, timeout: int) -> Optional[bytes]:
-    """The Mac's own program, because it knows the Mac's certificates."""
+    """The system's own program, because it knows the system's certificates."""
     try:
-        done = subprocess.run(["/usr/bin/curl", "-fsSL", "-m", str(timeout), *options],
-                              capture_output=True, timeout=timeout + 10)
+        done = subprocess.run([CURL, "-fsSL", "-m", str(timeout), *options], capture_output=True,
+                              stdin=subprocess.DEVNULL, timeout=timeout + 10, **HIDDEN)
         return done.stdout if done.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -78,7 +82,7 @@ class Updates:
         self._over = threading.Event()
 
     def start(self) -> None:
-        if MAC and store.INSTALLED:
+        if (MAC or WINDOWS) and store.INSTALLED:
             threading.Thread(target=self._work, daemon=True).start()
 
     def _work(self) -> None:
@@ -129,15 +133,26 @@ class Updates:
         if self._waiting:
             return  # it takes whatever version is there in the end
         self._waiting = True
+        # The new version must not take the inner values of this one for its own.
+        clean = {name: value for name, value in os.environ.items() if not name.startswith("_PYI")}
+        if WINDOWS:
+            inside = Path(getattr(sys, "_MEIPASS", ""))
+            script = store.HOME / "update.ps1"  # the one in the app is about to be replaced
+            shutil.copyfile(inside / "update.ps1", script)
+            subprocess.Popen(
+                [str(SYSTEM / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile",
+                 "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                 str(os.getpid()), str(self.folder), sys.executable, str(self.folder / FILE)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                cwd=str(store.HOME), env=clean, **HIDDEN)
+            return
         contents = Path(sys.executable).resolve().parents[1]
         subprocess.Popen(
             ["/bin/bash", "-c", HELPER, "update", str(os.getpid()), str(self.folder),
              str(contents / "Resources" / "install.sh"), str(contents.parent)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, cwd="/",
-            # The new version must not take the inner values of this one for its own.
-            env={**{name: value for name, value in os.environ.items() if not name.startswith("_PYI")},
-                 "CHESS_RECORDER_URL": self.folder.as_uri()})
+            env={**clean, "CHESS_RECORDER_URL": self.folder.as_uri()})
 
     def open_again(self) -> None:
         """The app closes to be updated, and should come back."""

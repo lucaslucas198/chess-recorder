@@ -31,7 +31,7 @@ from .menu import Menu
 from .openings import Gambit, Plan
 from .overlay import BLUE, GOLD, PURPLE, AreaPicker, Arrow, ArrowOverlay, EvalBar, arrow_mask
 from .rating import RatingReader, strips
-from .screen import Capture, Escape, Mouse, button_down, to_logical, to_native
+from .screen import Capture, Escape, Mouse, NoPicture, button_down, to_logical, to_native
 from .store import GAMES, SETTINGS, TEMPLATES
 from .tracker import GameTracker
 from .updates import Updates
@@ -75,6 +75,7 @@ QScrollArea { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: rgba(255,255,255,0.18); border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QLineEdit { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.13); border-radius: 10px; padding: 8px 10px;
   placeholder-text-color: #aab2bb; }
 QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.14); border-radius: 2px; }
@@ -736,6 +737,8 @@ class Window(Pane):
             return
         try:
             self._step(now)
+        except NoPicture:  # it comes back by itself
+            pass
         except Exception as error:
             self._toggle(paused=True)
             self._say("Something went wrong", f"Press Resume to try again. Reason: {error}")
@@ -882,8 +885,7 @@ class Window(Pane):
         self._say("Pick your gambits", "Close that window to go on.")
         self._offer([])
         window = self.gambit_window
-        room = self.screen().availableGeometry()
-        window.move(room.center() - window.rect().center())
+        window.fit(self.screen().availableGeometry())
         window.show()
         window.activateWindow()
 
@@ -1005,16 +1007,22 @@ def _board_area(board: Rect, searched: QRectF) -> QRectF:
     return QRectF(searched.x() + board.x, searched.y() + board.y, board.size, board.size)
 
 
+def dress(app: QApplication) -> None:
+    app.setApplicationName("Chess Recorder")
+    app.setWindowIcon(app_icon())
+    if permissions.WINDOWS and hasattr(app.styleHints(), "setColorScheme"):
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # or the title bars are white
+
+
 def main() -> int:
-    if sys.platform == "win32":  # or the taskbar shows Python's icon
+    if permissions.WINDOWS:  # or the taskbar shows Python's icon
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(permissions.APP_ID)
     # Qt would otherwise pull this app in front of the browser on a Mac.
     os.environ.setdefault("QT_MAC_SET_RAISE_PROCESS", "0")
     app = QApplication(sys.argv)
-    app.setApplicationName("Chess Recorder")
-    app.setWindowIcon(app_icon())
+    dress(app)
     app.setQuitOnLastWindowClosed(False)  # the window hides while an area is picked
     if "--self-test" in sys.argv:
         from .selftest import run

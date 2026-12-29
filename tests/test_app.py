@@ -158,6 +158,18 @@ def test_nothing_is_read_while_gambits_are_picked(window, run):
     assert window.controller.tracker.moves_text() == "1. e4"
 
 
+@pytest.mark.parametrize("wide, high", ((1440, 860), (1097, 637), (1092, 566), (683, 472)))
+def test_the_gambit_window_fits_on_the_screen(window, wide, high):
+    window._open_gambits()
+    picker, room = window.gambit_window, app.QRect(100, 30, wide, high)
+    for gambit in gambits()[:12]:
+        picker.choose(gambit)
+        picker.fit(room)
+        app.QApplication.processEvents()
+        spot = app.QRect(picker.pos(), picker.size())
+        assert room.adjusted(0, 0, 0, -30).contains(spot), (spot, picker.minimumSizeHint())
+
+
 def test_the_gambit_window(window):
     window.gambits.click()
     picker = window.gambit_window
@@ -213,18 +225,24 @@ def test_window_comes_back_where_it_was(window):
 
 
 def test_rows_slide_open_and_shut(window, run):
+    def rests():  # animations need real time, and a busy computer more of it
+        seen = [window.height()]
+        while len(seen) < 6 or len(set(seen[-6:])) > 1:
+            assert len(seen) < 100, seen
+            QTest.qWait(60)
+            seen.append(window.height())
+        return seen[-1]
+
     window.begin()
     run(1.5)  # the card has its final size
-    short = window.height()
+    short = rests()
     window._strength_chosen(app.FIXED)
-    QTest.qWait(400)  # animations need real time
-    assert window.height() > short + 30 and window.level_dial.isVisible()
+    assert rests() > short + 30 and window.level_dial.isVisible()
     window._strength_chosen(app.FULL)
     QTest.qWait(50)
     window._strength_chosen(app.FIXED)  # changing your mind halfway
     window._strength_chosen(app.FULL)
-    QTest.qWait(400)
-    assert window.height() == short and window.elo_row.isHidden()
+    assert rests() == short and window.elo_row.isHidden()
 
 
 def test_move_time_range_can_be_dragged_and_typed(window):

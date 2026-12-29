@@ -5,7 +5,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import chess
 import chess.svg
-from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtCore import QByteArray, QRect, Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtSvgWidgets import QSvgWidget
@@ -138,6 +138,10 @@ class Row(QFrame):
         self._chosen(self.gambit)
 
 
+WIDE, HIGH, BOARD = 840, 620, 340
+TITLE_BAR = 40  # and a little air; the system draws it above the window
+
+
 class GambitWindow(Pane):
     def __init__(self, plan: Plan, history: History, changed: Callable[[], None],
                  closed: Callable[[], None], style: str) -> None:
@@ -149,7 +153,6 @@ class GambitWindow(Pane):
         self._ply = 0
         self.setWindowTitle("Gambits")
         self.setStyleSheet(style)
-        self.resize(840, 620)
 
         self.find = QLineEdit()
         self.find.setPlaceholderText("Search all openings")
@@ -177,7 +180,6 @@ class GambitWindow(Pane):
         self.facts = QLabel()
         self.facts.setTextFormat(Qt.TextFormat.RichText)
         self.board = LittleBoard()
-        self.board.setFixedSize(340, 340)
         self.back, self.pause, self.forward = QPushButton("‹"), QPushButton("Pause"), QPushButton("›")
         self.back.setAccessibleName("Previous move")
         self.forward.setAccessibleName("Next move")
@@ -199,14 +201,15 @@ class GambitWindow(Pane):
         right = QVBoxLayout()
         right.setSpacing(8)
         for widget in (self.name, self.facts, self.board):
-            right.addWidget(widget)
+            right.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter if widget is self.board
+                            else Qt.AlignmentFlag(0))
         right.addLayout(steps)
         right.addWidget(self.idea)
         right.addLayout(self.usual)
         right.addWidget(self.line)
         right.addStretch()
         side = QWidget()
-        side.setFixedWidth(340)
+        side.setFixedWidth(BOARD)
         side.setLayout(right)
         right.setContentsMargins(0, 0, 0, 0)
 
@@ -218,7 +221,18 @@ class GambitWindow(Pane):
         self._play = QTimer(self)
         self._play.setInterval(STEP_MS)
         self._play.timeout.connect(self._advance)
+        self.fit(QRect(0, 0, WIDE, HIGH + TITLE_BAR))
         self._fill()
+
+    def fit(self, room: QRect) -> None:
+        """To the middle of the screen. On a small one the little board gives way."""
+        wide, high = min(WIDE, room.width()), min(HIGH, room.height() - TITLE_BAR)
+        board = max(120, BOARD - (HIGH - high))
+        self.board.setFixedSize(board, board)
+        self.layout().activate()
+        self.resize(wide, high)
+        self.move(room.x() + (room.width() - wide) // 2,
+                  room.y() + (room.height() - TITLE_BAR - high) // 2)
 
     # ---------------------------------------------------------------- list
 

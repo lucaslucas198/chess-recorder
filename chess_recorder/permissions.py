@@ -11,6 +11,7 @@ from pathlib import Path
 from .store import INSTALLED
 
 MAC = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
 APP_ID = "io.github.lucaslucas198.chess-recorder"
 WHO = "Chess Recorder" if INSTALLED else "Terminal"  # the name in the Mac's lists
 _PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
