@@ -13,7 +13,7 @@ jobs:
       - run: pip install -q -r requirements.txt pytest pytest-xdist
       - run: python -c "import sys; sys.path.insert(0, 'init'); import setup; setup.install_stockfish()"
       - run: python -m pytest -q -n auto
-        env: {QT_QPA_PLATFORM: windows}
+      - run: for ($i = 0; $i -lt 12; $i++) { python -m pytest -q -n 4 tests/test_app.py -k "slide or stays_where or cut_off"; if ($LASTEXITCODE) { exit 1 } }
   live:
     runs-on: windows-latest
     timeout-minutes: 25

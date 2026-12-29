@@ -38,7 +38,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
 - `chess_recorder/logo.py`: the logo, and the icons in the Dock, taskbar and menu bar (they show the piece
   to move, without letters: the user didn't like the square written on it)
 - `chess_recorder/welcome.py`: the first window on a Mac, asks for the permissions
-- `packaging/`, `install.sh`, `.github/workflows/build.yml`: the Mac download
+- `packaging/`, `install.sh`, `install.ps1`, `.github/workflows/build.yml`: the downloads
+- `chess_recorder/windows.py`: the mouse, the keys and the clock on Windows
 - `training/`: how the `.onnx` and `.json` files were made (not used by the app)
 - `chess_recorder/tracker.py`: placements to legal moves, takebacks, PGN files
 - `chess_recorder/controller.py`: the main loop; no Qt windows, time is passed in
@@ -94,7 +95,8 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   thinking and is refined until 0.8 s.
 - `data/`, `games/`, `engine/` and `.venv/` are created locally and not committed.
 - To publish a new download, raise `__version__` in `chess_recorder/__init__.py` and push to
-  `main`. GitHub tests on a Mac, builds the `.dmg` and makes the release. Only for Apple silicon: the user dropped Intel Macs.
+  `main`. GitHub tests on a Mac and on Windows, builds the `.dmg` and the `.exe` and makes one release
+  with both. On the Mac only for Apple silicon: the user dropped Intel Macs.
 - The Mac app has no paid Apple signature, and macOS ties its permissions to the signature.
   `install.sh` therefore signs the app with a key it makes on that Mac (`sign_here`), so that they
   last. Someone who drags the app out of the `.dmg` has no such key until the first update;
@@ -103,10 +105,16 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   helper that waits until the app is gone, however it was closed, and then runs the `install.sh`
   inside the app. There is only this one way to install. `packaging/check_update.sh` tries the whole thing on a Mac before every release: a broken
   updater can't repair itself, so never publish when it fails.
-- An installed app keeps files in `~/Library/Application Support/Chess Recorder`; from source
+- On Windows Inno Setup (`packaging/windows.iss`) installs for one user, so that nothing ever asks
+  for an administrator. Its AppId must never change, or an update becomes a second app. The updater
+  works as on the Mac, with `packaging/update.ps1` as the helper; keep the two alike. Scripts run in
+  PowerShell 5.1, which every Windows has: ASCII only, `-LiteralPath`. OpenCV can't open a path with
+  letters like ó there, so networks are loaded from bytes.
+- An installed app keeps files in `~/Library/Application Support/Chess Recorder`
+  (`%APPDATA%\Chess Recorder` on Windows); from source
   they stay in this folder (`data/`, `games/`).
 - Auto-move starts off every time. The user goes on using the mouse while it plays, so moving the
   mouse must never stop, delay or spoil a move. `Mouse` jumps to the piece and its square, clicks,
   and is back within a tenth of a second at the place where the hand has moved the pointer by then
-  (`_follow`). On a Mac every click event carries its own position. Only a button the user holds
+  (`_follow`). On a Mac and on Windows every click event carries its own position. Only a button the user holds
   down makes it wait. The switch and Esc (`Escape`) turn it off.

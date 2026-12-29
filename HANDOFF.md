@@ -42,7 +42,7 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-1.8.0 teaches the app what to answer after each gambit. 1.7.0 makes the Elo numbers Chess.com ratings, fitted to real games. 1.6.2 lets Move time go down to 0.1 seconds (measured in a browser here: 0.12). 1.6.1 brought: a Move time range with a random time for each move, Auto-play beside a moving mouse,
+1.9.0 is the first Windows version: installer, updates by themselves, and the same app. 1.8.0 teaches the app what to answer after each gambit. 1.7.0 makes the Elo numbers Chess.com ratings, fitted to real games. 1.6.2 lets Move time go down to 0.1 seconds (measured in a browser here: 0.12). 1.6.1 brought: a Move time range with a random time for each move, Auto-play beside a moving mouse,
 an arrow without animation, a frame that is exactly the square, and a second arrow (More >
 Second-best move). There is no 1.6.0 release: 1.6.1 replaced it before it came out. 1.5.1 brought Esc, a Speed that is kept,
 "Match them" playing 100 points above the opponent, and updates that come by themselves. Only for
@@ -56,7 +56,11 @@ Still open:
 - At Speed 0.3 a slow, busy test Mac took 0.37 seconds in the middle (0.22 to 0.44, the first move 0.70).
 - Releases are now built and tried on macOS 26 only: for an hour GitHub had no free Mac with macOS 15.
   The programs inside ask for the same macOS versions as before.
-- Not tried: Windows, several screens.
+- Windows was tried on GitHub's machines (Server 2025, which looks like Windows 11, and Server 2022, close to 10):
+  whole games against a practice page at 100 % and 150 % size, install, update, removal. Not tried:
+  somebody's own PC, Smart App Control, antivirus programs, Windows on ARM.
+- To try Windows again: the branch `try-windows` has a workflow and the live test in `try/`.
+- Not tried: several screens.
 - Set Elo was fitted to Chess.com games in 1.7.0. Above 2700 it may be 200 points off. No games against
   people were played to confirm it.
 - The piece reader could be trained again with all the board styles collected so far.

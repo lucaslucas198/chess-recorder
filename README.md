@@ -2,7 +2,7 @@
 <h1 align="center">Chess Recorder</h1>
 <p align="center">Finds the chess board on your screen and shows your best move as an arrow, right on the board.</p>
 
-<p align="center"><a href="#install-on-a-mac"><b>Install</b></a> · <a href="#use-it"><b>Use it</b></a> · <a href="#if-something-is-off"><b>Help</b></a> · <a href="https://github.com/lucaslucas198/chess-recorder/releases/latest"><b>Downloads</b></a></p>
+<p align="center"><a href="#install-on-a-mac"><b>Mac</b></a> · <a href="#install-on-windows"><b>Windows</b></a> · <a href="#use-it"><b>Use it</b></a> · <a href="#if-something-is-off"><b>Help</b></a> · <a href="https://github.com/lucaslucas198/chess-recorder/releases/latest"><b>Downloads</b></a></p>
 
 ![The arrow on a board, with the control window](docs/screenshot.png)
 
@@ -54,7 +54,26 @@ The Terminal line is the better way: it skips step 3, and your Mac keeps the per
 app updates. It skips step 3 because macOS only makes that check on files from
 a browser. You can read [what it does](install.sh) first; it is short.
 
-### Windows and Linux
+## Install on Windows
+
+Open **PowerShell** (press the Windows key, type *PowerShell*, press Enter), paste this line and
+press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/lucaslucas198/chess-recorder/main/install.ps1 | iex
+```
+
+The app opens, and you find it in the Start menu and on the desktop. It needs no administrator and
+asks for no permissions. Needs 64-bit Windows 10 (version 1809) or newer. Updates come by
+themselves, as on a Mac. You can read [what the line does](install.ps1) first; it is short.
+
+Or get `Chess-Recorder-Windows.exe` from
+[Downloads](https://github.com/lucaslucas198/chess-recorder/releases/latest) and open it. Windows may
+say it protected your PC, because the app has no paid signature: press **More info > Run anyway**.
+If **Smart App Control** is on, Windows may block the app altogether, whichever way you install it
+([how it decides](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)).
+
+## Linux, or from the code
 
 Install [Python](https://www.python.org/downloads/) 3.9 or newer, then
 [download the code](https://github.com/lucaslucas198/chess-recorder/archive/refs/heads/main.zip),
@@ -64,7 +83,7 @@ unzip it and run this in the folder. The first start installs the rest.
 python3 run.py
 ```
 
-On Windows type `py run.py`. On Linux it needs X11, not Wayland.
+On Linux it needs X11, not Wayland. On Windows type `py run.py`.
 
 ## Use it
 
@@ -131,7 +150,7 @@ practice, or to look at your own games.
 
 The app's icon plays along in the Dock or taskbar: the piece to move
 (orange for a gambit), a gold king when you win, a fallen one when you lose. The knight
-in the Mac's menu bar has Auto-play, Pause and Quit close at hand.
+in the Mac's menu bar, or beside the clock on Windows, has Auto-play, Pause and Quit close at hand.
 
 <img src="docs/icons.png" width="520" alt="The icon showing the piece to move, a gambit, a win and a loss">
 
@@ -153,14 +172,16 @@ It works with boards seen straight from above, not tilted 3D boards or photos,
 and not with pieces that look the same for both colors.
 
 **Privacy:** everything happens on your computer. The app goes online only to ask GitHub for a
-new version, and sends nothing about you or your games. On a Mac your games are in `~/Library/Application Support/Chess Recorder`.
+new version, and sends nothing about you or your games. Your games are in
+`~/Library/Application Support/Chess Recorder` on a Mac and in `%APPDATA%\Chess Recorder` on Windows.
 
-**Uninstall:** move Chess Recorder from Applications to the Trash, and that folder too.
+**Uninstall:** on a Mac move Chess Recorder from Applications to the Trash; on Windows use
+**Settings > Apps > Installed apps**. Your games stay until you delete that folder too.
 
 ## For developers
 
 See [CLAUDE.md](CLAUDE.md) for the layout and [training](training/README.md) for
-how the networks were made. GitHub tests every change on a Mac and builds the
+how the networks were made. GitHub tests every change on a Mac and on Windows and builds the
 downloads; a new number in `chess_recorder/__init__.py` publishes a new version, which every
 installed app then fetches.
 
