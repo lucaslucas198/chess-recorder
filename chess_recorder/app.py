@@ -885,8 +885,7 @@ class Window(Pane):
         self._say("Pick your gambits", "Close that window to go on.")
         self._offer([])
         window = self.gambit_window
-        room = self.screen().availableGeometry()
-        window.move(room.center() - window.rect().center())
+        window.fit(self.screen().availableGeometry())
         window.show()
         window.activateWindow()
 
