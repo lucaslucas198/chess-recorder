@@ -1,6 +1,7 @@
 """`--self-test`: checks that a finished download has everything it needs."""
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -13,6 +14,23 @@ from PySide6.QtSvg import QSvgRenderer
 
 
 def run() -> int:
+    if sys.stdout is not None:
+        return _run()
+    # A Windows app has nowhere to print to, so it writes the answers down.
+    from .store import HOME
+
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "self-test.txt").open("w", encoding="utf-8") as sys.stdout:
+        try:
+            return _run()
+        except Exception as error:
+            print(f"failed: {type(error).__name__}: {error}")
+            return 1
+        finally:
+            sys.stdout.flush()
+
+
+def _run() -> int:
     from . import permissions, screen
     from .ai import AiReader
     from .engine import Engine, find_engine
@@ -48,7 +66,7 @@ def run() -> int:
     finally:
         engine.close()
     print("Stockfish: ok,", path)
-    icons = app_icon(), menu_bar_icon(), move_icon(board.piece_at(chess.D3), "h7", False)
+    icons = app_icon(), menu_bar_icon(), move_icon(board.piece_at(chess.D3), False)
     assert not any(icon.isNull() for icon in icons)
     print("logo: ok")
     window = GambitWindow(Plan(), History(Path("nowhere")), lambda: None, lambda: None, "")

@@ -34,7 +34,7 @@ class Line(NamedTuple):
 
 class RatingReader:
     def __init__(self, model: Path = MODEL) -> None:
-        self._net = cv2.dnn.readNetFromONNX(str(model))
+        self._net = cv2.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))  # see ai.py
 
     def read(self, above: Optional[np.ndarray], beside: Optional[np.ndarray],
              unit: float) -> Optional[int]:
@@ -89,6 +89,10 @@ def _text_boxes(grey: np.ndarray, unit: float, margin: int) -> List[Tuple[int, i
     # Pictures and frames are taller than letters.
     _n, parts, stats, _centres = cv2.connectedComponentsWithStats(ink)
     ink[(stats[:, cv2.CC_STAT_HEIGHT] > unit * 0.34)[parts]] = 0
+    # A name may have a "_" in it, too low down to join the letters beside it.
+    for x, y, w, h, _area in stats[1:]:
+        if w >= 3 * h and unit * 0.05 <= w <= unit * 0.25:
+            ink[max(0, y - round(unit * 0.09)):y, x:x + w] = 255
     # Letters and words of one line grow together, but not a picture next to them.
     joined = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((1, max(5, round(unit * 0.09))), np.uint8))
     _n, _labels, stats, _centres = cv2.connectedComponentsWithStats(joined)

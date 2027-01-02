@@ -4,25 +4,11 @@ from __future__ import annotations
 from typing import Callable, Sequence, Tuple
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QValidator
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSlider, QVBoxLayout,
     QWidget,
 )
-
-
-def pane(painter: QPainter, box: QRectF, bend: float, colour: QColor) -> None:
-    """A piece of glass: its upper edge catches the light."""
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(colour)
-    painter.drawRoundedRect(box, bend, bend)
-    edge = QLinearGradient(box.topLeft(), box.bottomLeft())
-    for where, light in ((0, 95), (0.45, 18), (1, 38)):
-        edge.setColorAt(where, QColor(255, 255, 255, light))
-    painter.setPen(QPen(edge, 1))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), bend - 0.5, bend - 0.5)
-    painter.setPen(Qt.PenStyle.NoPen)
 
 
 class Switch(QAbstractButton):
@@ -41,7 +27,7 @@ class Switch(QAbstractButton):
         self.toggled.connect(self._slide)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(46, 24)
+        return QSize(42, 24)
 
     def set_now(self, on: bool) -> None:
         """Set it without the animation and without telling anyone."""
@@ -63,11 +49,12 @@ class Switch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         at = float(self._motion.currentValue())
-        off, on = QColor(255, 255, 255, 58), QColor(52, 130, 255, 255)
-        pane(painter, QRectF(self.rect()), 12, QColor(*(
-            round(a + (b - a) * at) for a, b in zip(off.getRgb(), on.getRgb()))))
+        off, on = QColor(255, 255, 255, 46), QColor("#2578ff")
+        painter.setBrush(QColor(*(round(a + (b - a) * at) for a, b in
+                                  zip(off.getRgb(), on.getRgb()))))
+        painter.drawRoundedRect(self.rect(), 12, 12)
         painter.setBrush(QColor("white"))
-        painter.drawRoundedRect(QRectF(3 + 14 * at, 3, 26, 18), 9, 9)
+        painter.drawEllipse(QRectF(3 + 18 * at, 3, 18, 18))
 
 
 class Row(QWidget):
@@ -92,7 +79,7 @@ class Segments(QWidget):
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__()
         self._names, self.index = list(names), 0
-        self.setFixedHeight(34)
+        self.setFixedHeight(30)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._motion = QVariantAnimation(self)
@@ -134,117 +121,164 @@ class Segments(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        pane(painter, QRectF(self.rect()), 17, QColor(255, 255, 255, 20))
+        painter.setBrush(QColor(255, 255, 255, 14))
+        painter.drawRoundedRect(QRectF(self.rect()), 9, 9)
         each = self.width() / len(self._names)
         where = self._motion.currentValue()
-        pane(painter, QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 14,
-             QColor(255, 255, 255, 62))
+        painter.setBrush(QColor(255, 255, 255, 46))
+        painter.drawRoundedRect(
+            QRectF(float(where or 0.0) * each + 3, 3, each - 6, self.height() - 6), 7, 7)
         for i, name in enumerate(self._names):
-            painter.setPen(QColor("#ffffff" if i == self.index else "#b9bfc8"))
+            painter.setPen(QColor("#ffffff" if i == self.index else "#aab2bb"))
             painter.drawText(QRectF(i * each, 0, each, self.height()),
                              Qt.AlignmentFlag.AlignCenter, name)
 
 
-def _number(low: float, high: float, step: float, unit: str = "") -> QDoubleSpinBox:
-    """A box to type a number into."""
-    box = QDoubleSpinBox()
+class _Number(QDoubleSpinBox):
+    """Takes any number and moves it into the range. Qt would refuse the last digit of 3500
+    where 3190 is the most, and turn the 350 that is left into the lowest value."""
+
+    def _bare(self, text: str) -> str:
+        text = "".join(text.removesuffix(self.suffix()).split())
+        if self.decimals():
+            return text.replace(",", ".")
+        return text.replace(",", "").replace(".", "")  # 1,600
+
+    def validate(self, text: str, at: int):
+        fine = all(c.isdecimal() or c == "." for c in self._bare(text))
+        return QValidator.State.Acceptable if fine else QValidator.State.Invalid, text, at
+
+    def valueFromText(self, text: str) -> float:  # noqa: N802
+        try:
+            typed = round(float(self._bare(text)), self.decimals())
+        except ValueError:  # nothing there: all stays as it was
+            return self.value()
+        return max(self.minimum(), min(self.maximum(), typed))
+
+
+def _number_box(low: float, high: float, step: float, value: float, unit: str) -> _Number:
+    box = _Number()
     box.setDecimals(0 if step >= 1 else 1)
     box.setRange(low, high)
     box.setSuffix(unit)
     box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    box.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
     box.setKeyboardTracking(False)  # wait for Return, not for every digit
     box.setAlignment(Qt.AlignmentFlag.AlignCenter)
     box.setFixedWidth(62)
     box.setGroupSeparatorShown(False)
+    box.setValue(value)
     box.lineEdit().returnPressed.connect(box.clearFocus)
     return box
 
 
-def _pause(parent: QWidget, then: Callable[[], None]) -> QTimer:
-    """Fires once nothing has changed for a moment."""
-    timer = QTimer(parent)
-    timer.setSingleShot(True)
-    timer.setInterval(250)
-    timer.timeout.connect(then)
-    return timer
+class Dial(QWidget):
+    """A slider with its number beside it. Drag the one or type the other."""
+
+    moved = Signal(float)  # at every step
+    settled = Signal(float)  # once the user is done
+
+    def __init__(self, low: float, high: float, step: float, value: float, unit: str = "") -> None:
+        super().__init__()
+        self._step = step
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setMinimumHeight(20)  # or the knob loses its upper edge
+        self.slider.setRange(round(low / step), round(high / step))
+        self.slider.setPageStep(max(1, round((high - low) / step / 20)))
+        self.number = _number_box(low, high, step, value, unit)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.number)
+        self.slider.setValue(self._notch(value))
+        self._wait = QTimer(self)
+        self._wait.setSingleShot(True)
+        self._wait.setInterval(250)
+        self._wait.timeout.connect(lambda: self.settled.emit(self.value()))
+        self.slider.valueChanged.connect(self._slid)
+        self.number.valueChanged.connect(self._typed)
+
+    def value(self) -> float:
+        return self.number.value()
+
+    def _notch(self, value: float) -> int:
+        return round(value / self._step)
+
+    def _slid(self, notch: int) -> None:
+        if notch != self._notch(self.value()):  # else it only follows a typed number
+            self.number.setValue(notch * self._step)
+
+    def _typed(self, value: float) -> None:
+        self.slider.setValue(self._notch(value))
+        self.moved.emit(value)
+        self._wait.start()
 
 
 class Span(QWidget):
     """A slider with two knobs, for a range. The first knob sits left of its value and
-    the second right of its own, so they never cover each other."""
+    the second right of its own, so both can always be grabbed."""
 
     changed = Signal(int, int)
     KNOB = 16
 
     def __init__(self, low: int, high: int) -> None:
         super().__init__()
-        self._ends, self.values = (low, high), [low, high]
-        self._held = 0  # the knob that is dragged, or moved by the arrow keys
-        self.setFixedHeight(22)
+        self._low, self._high, self.values = low, high, (low, high)
+        self._held = 0  # the knob being dragged
+        self.setMinimumHeight(20)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
     def set_values(self, first: int, second: int) -> None:
-        low, high = self._ends
-        values = [max(low, min(high, first)), max(low, min(high, second))]
+        values = tuple(max(self._low, min(self._high, value)) for value in (first, second))
         if values != self.values:
             self.values = values
             self.update()
             self.changed.emit(*values)
 
     def x_of(self, value: int) -> float:
-        low, high = self._ends
-        return self.KNOB + (value - low) / (high - low) * (self.width() - 2 * self.KNOB)
+        share = (value - self._low) / (self._high - self._low)
+        return self.KNOB + share * (self.width() - 2 * self.KNOB)
 
-    def _move(self, value: int) -> None:
-        values = list(self.values)
-        # A knob stops at the other one.
-        values[self._held] = max(values[0], value) if self._held else min(values[1], value)
-        self.set_values(*values)
+    def centre(self, knob: int) -> float:
+        return self.x_of(self.values[knob]) + (self.KNOB / 2 if knob else -self.KNOB / 2)
 
     def _drag(self, x: float) -> None:
-        low, high = self._ends
-        x += -self.KNOB / 2 if self._held else self.KNOB / 2  # from the knob to its value
-        self._move(low + round((x - self.KNOB) / (self.width() - 2 * self.KNOB) * (high - low)))
+        x -= self.KNOB / 2 if self._held else -self.KNOB / 2  # from the knob to its value
+        share = (x - self.KNOB) / (self.width() - 2 * self.KNOB)
+        value = self._low + round(share * (self._high - self._low))
+        first, second = self.values
+        if self._held:  # a knob stops at the other one
+            self.set_values(first, max(first, value))
+        else:
+            self.set_values(min(second, value), second)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() != Qt.MouseButton.LeftButton:
-            return
-        middle = (self.x_of(self.values[0]) + self.x_of(self.values[1])) / 2
-        self._held = int(event.position().x() > middle)
-        self._drag(event.position().x())
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._held = int(event.position().x() > (self.centre(0) + self.centre(1)) / 2)
+            self._drag(event.position().x())
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         if event.buttons() & Qt.MouseButton.LeftButton:
             self._drag(event.position().x())
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
-        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            self._held = int(event.key() == Qt.Key.Key_Up)
-        elif step is None:
-            super().keyPressEvent(event)
-        else:
-            self._move(self.values[self._held] + step)
-
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        middle, half = self.height() / 2, self.KNOB / 2
+        middle = self.height() / 2
         first, second = (self.x_of(value) for value in self.values)
-        painter.setBrush(QColor(255, 255, 255, 46))
-        painter.drawRoundedRect(QRectF(0, middle - 3, self.width(), 6), 3, 3)
-        painter.setBrush(QColor("#3b88ff"))
-        painter.drawRect(QRectF(first, middle - 3, second - first, 6))
+        painter.setBrush(QColor(255, 255, 255, 36))  # the same bar as the other slider
+        painter.drawRoundedRect(QRectF(0, middle - 2, self.width(), 4), 2, 2)
+        painter.setBrush(QColor("#2578ff"))
+        painter.drawRect(QRectF(first, middle - 2, second - first, 4))
         painter.setBrush(QColor("white"))
-        for left in (first - self.KNOB, second):
-            painter.drawRoundedRect(QRectF(left + 1, middle - 8, self.KNOB - 2, 16), half - 1, half - 1)
+        for knob in (0, 1):
+            painter.drawEllipse(QRectF(self.centre(knob) - self.KNOB / 2, middle - self.KNOB / 2,
+                                       self.KNOB, self.KNOB))
 
 
 class RangeDial(QWidget):
-    """"From this to that": two numbers that can be typed, and a slider under them."""
+    """From one number to another: both can be typed, with a slider under them."""
 
     moved = Signal(float, float)  # at every step
     settled = Signal()  # once the user is done
@@ -253,8 +287,10 @@ class RangeDial(QWidget):
                  first: float, second: float, unit: str = "") -> None:
         super().__init__()
         self._step = step
-        self.numbers = (_number(low, high, step, unit), _number(low, high, step, unit))
+        self.numbers = (_number_box(low, high, step, first, unit),
+                        _number_box(low, high, step, max(first, second), unit))
         self.slider = Span(round(low / step), round(high / step))
+        self.slider.set_values(*(round(value / step) for value in self.values()))
         line = QHBoxLayout()
         line.setSpacing(8)
         line.addWidget(QLabel(name), 1)
@@ -263,13 +299,13 @@ class RangeDial(QWidget):
         line.addWidget(self.numbers[1])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
         layout.addLayout(line)
         layout.addWidget(self.slider)
-        self.numbers[0].setValue(first)
-        self.numbers[1].setValue(max(first, second))
-        self.slider.set_values(*(round(value / step) for value in self.values()))
-        self._wait = _pause(self, self.settled.emit)
+        self._wait = QTimer(self)
+        self._wait.setSingleShot(True)
+        self._wait.setInterval(250)
+        self._wait.timeout.connect(self.settled.emit)
         self.slider.changed.connect(self._slid)
         for which, box in enumerate(self.numbers):
             box.valueChanged.connect(lambda _value, which=which: self._typed(which))
@@ -289,47 +325,6 @@ class RangeDial(QWidget):
             return
         self.slider.set_values(round(first / self._step), round(second / self._step))
         self.moved.emit(first, second)
-        self._wait.start()
-
-
-class Dial(QWidget):
-    """A slider with its number beside it. Drag the one or type the other."""
-
-    moved = Signal(float)  # at every step
-    settled = Signal(float)  # once the user is done
-
-    def __init__(self, low: float, high: float, step: float, value: float) -> None:
-        super().__init__()
-        self._step = step
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setRange(round(low / step), round(high / step))
-        self.slider.setPageStep(max(1, round((high - low) / step / 20)))
-        self.number = _number(low, high, step)
-        self.numbers = (self.number,)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.addWidget(self.slider, 1)
-        layout.addWidget(self.number)
-        self.number.setValue(value)
-        self.slider.setValue(self._notch(value))
-        self._wait = _pause(self, lambda: self.settled.emit(self.value()))
-        self.slider.valueChanged.connect(self._slid)
-        self.number.valueChanged.connect(self._typed)
-
-    def value(self) -> float:
-        return self.number.value()
-
-    def _notch(self, value: float) -> int:
-        return round(value / self._step)
-
-    def _slid(self, notch: int) -> None:
-        if notch != self._notch(self.value()):  # else it only follows a typed number
-            self.number.setValue(notch * self._step)
-
-    def _typed(self, value: float) -> None:
-        self.slider.setValue(self._notch(value))
-        self.moved.emit(value)
         self._wait.start()
 
 
@@ -353,6 +348,12 @@ class Fold(QWidget):
     def _rest(self) -> None:
         self.setFixedHeight(self.sizeHint().height() if self.is_open else 0)
         self.setVisible(self.is_open)
+
+    def fit(self) -> None:
+        """What is inside has grown or shrunk."""
+        self._inside.layout().activate()
+        self._motion.stop()
+        self._rest()
 
     def open(self, on: bool) -> None:
         if on == self.is_open:

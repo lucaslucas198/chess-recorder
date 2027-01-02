@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
-    QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
+    QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
 )
 from PySide6.QtWidgets import QWidget
 
@@ -17,12 +17,9 @@ from .vision import CELL
 Cell = Tuple[int, int]
 BLUE = QColor(47, 120, 234)  # Stockfish's move
 GOLD = QColor(240, 127, 28)  # a gambit's move
-DRAW_MS = 400  # a frame appears around the piece, and the arrow grows out of it
-FADE_MS = 160
-FRAMED_AT, ARROW_AT = 0.4, 0.2  # when the frame is there, and when the arrow sets out
+PURPLE = QColor(150, 74, 222)  # the second-best move
 # Sizes are in squares. Nothing is drawn on the piece that moves or the one it takes.
-FRAME = 0.055  # the line around the piece's square
-ROUND = 0.15  # its corners
+FRAME = 0.055  # the line around the piece's square, just inside its edges
 SHAFT = 0.12
 HEAD_WIDTH, HEAD_LENGTH = 0.38, 0.31
 BEND = 0.2  # the corner in a knight's arrow
@@ -108,7 +105,7 @@ def _arrow_shape(unit: float, points: List[QPointF]) -> QPainterPath:
 
 
 def _part(progress: float, begin: float, finish: float) -> float:
-    """How far one stage of the animation is, eased, from 0 to 1."""
+    """How far one stage of an animation is, eased, from 0 to 1."""
     t = min(1.0, max(0.0, (progress - begin) / (finish - begin)))
     return t * t * t * (t * (6 * t - 15) + 10)  # no jerk at either end
 
@@ -118,43 +115,36 @@ def _square(unit: float, cell: Cell, inset: float) -> QRectF:
                   (1 - 2 * inset) * unit, (1 - 2 * inset) * unit)
 
 
-def paint_arrow(
-    painter: QPainter, side: float, start: Cell, end: Cell, progress: float = 1.0,
-    colour: QColor = BLUE, takes: bool = True, framed: bool = False,
-) -> None:
-    """A frame around the piece and an arrow out of it, in one flat colour.
-    `takes`: there is a piece on the target. `framed`: the frame is already there."""
+class Arrow(NamedTuple):
+    start: Cell
+    end: Cell
+    colour: QColor = BLUE
+    takes: bool = True  # there is a piece on the target
+
+
+def paint_arrow(painter: QPainter, side: float, arrow: Arrow) -> None:
+    """A square around the piece and an arrow out of it, in one flat colour."""
     unit = side / 8
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    seen = painter.opacity()
-    grown = _part(progress, ARROW_AT, 1)
-    if grown:
-        route = _route(unit, start, end, takes)
-        length = _length(route)
-        begin = min(length, HEAD_LENGTH * unit)  # it starts out as just the head
-        painter.setOpacity(seen * _part(progress, ARROW_AT, 0.5))
-        painter.fillPath(_arrow_shape(unit, _first(route, begin + (length - begin) * grown)), colour)
-    painter.setOpacity(seen * (1.0 if framed else _part(progress, 0, FRAMED_AT)))
-    painter.setPen(QPen(colour, FRAME * unit))
+    route = _route(unit, arrow.start, arrow.end, arrow.takes)
+    painter.fillPath(_arrow_shape(unit, route), arrow.colour)
+    pen = QPen(arrow.colour, FRAME * unit)
+    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+    painter.setPen(pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRoundedRect(_square(unit, start, FRAME / 2 + 0.01), ROUND * unit, ROUND * unit)
+    painter.drawRect(_square(unit, arrow.start, FRAME / 2))
     painter.restore()
 
 
-def arrow_mask(start: Cell, end: Cell, takes: bool = True) -> np.ndarray:
-    """Pixels the arrow may cover, on a board scaled to 8*CELL. True = covered.
-
-    Includes the whole lane the head passes through while the arrow grows.
-    """
+def arrow_mask(arrows: Sequence[Arrow]) -> np.ndarray:
+    """Pixels these arrows cover, on a board scaled to 8*CELL. True = covered."""
     side = CELL * 8
     image = QImage(side, side, QImage.Format.Format_ARGB32)
     image.fill(0)
     painter = QPainter(image)
-    paint_arrow(painter, side, start, end, takes=takes)
-    route = _route(CELL, start, end, takes)
-    lane = _first(route, max(HEAD_LENGTH * CELL, _length(route)) - HEAD_WIDTH / 2 * CELL)
-    painter.fillPath(_stroke(_through(lane), (HEAD_WIDTH + 0.12) * CELL), QColor("black"))
+    for arrow in arrows:
+        paint_arrow(painter, side, arrow)
     painter.end()
     pixels = np.frombuffer(image.constBits(), np.uint8).reshape(side, image.bytesPerLine() // 4, 4)
     covered = (pixels[:, :side, 3] > 0).astype(np.uint8)
@@ -191,71 +181,27 @@ class _Glass(_Overlay):
         self._motion.valueChanged.connect(lambda _value: self.update())
 
 
-class _Drawn(NamedTuple):
-    start: Cell
-    end: Cell
-    colour: QColor
-    takes: bool
-    framed: bool  # the frame was there already
-
-
 class ArrowOverlay(_Glass):
+    """The best move, and below it the second best if that is wanted. There at once, gone at once."""
+
     def __init__(self) -> None:
         super().__init__()
-        self.current: Optional[_Drawn] = None
-        self._leaving: Optional[Tuple[_Drawn, float]] = None  # and how much was drawn
-        self._motion.setDuration(DRAW_MS)
-        self._motion.setEasingCurve(QEasingCurve.Type.Linear)  # the stages ease themselves
-        self._motion.setStartValue(0.0)
-        self._motion.setEndValue(1.0)
-        self._fade = QVariantAnimation(self)
-        self._fade.setDuration(FADE_MS)
-        self._fade.setStartValue(1.0)
-        self._fade.setEndValue(0.0)
-        self._fade.valueChanged.connect(lambda _value: self.update())
-        self._fade.finished.connect(self._gone)
+        self.arrows: List[Arrow] = []  # the best move first
 
-    def show_arrow(self, start: Cell, end: Cell, gambit: bool = False,
-                   takes: bool = True) -> None:
-        colour, old = GOLD if gambit else BLUE, self.current
-        # Another move with the same piece: its frame stays and only the arrow turns.
-        framed = (old is not None and (old.start, old.colour) == (start, colour)
-                  and (old.framed or float(self._motion.currentValue() or 0.0) >= FRAMED_AT))
-        self.fade_out()  # an older arrow melts away while the new one is drawn
-        self.current = _Drawn(start, end, colour, takes, framed)
-        self._motion.stop()
-        self._motion.start()
-        if framed:
-            self._motion.setCurrentTime(round(ARROW_AT * DRAW_MS))
-        if not self.isVisible():
-            self.show()
+    @property
+    def current(self) -> Optional[Arrow]:
+        return self.arrows[0] if self.arrows else None
 
-    def fade_out(self) -> None:
-        if self.current is None:
-            return
-        self._leaving = (self.current, float(self._motion.currentValue() or 0.0))
-        self.current = None
-        self._motion.stop()
-        self._fade.stop()
-        self._fade.start()
-
-    def _gone(self) -> None:
-        self._leaving = None
+    def show_arrows(self, arrows: Sequence[Arrow]) -> None:
+        self.arrows = list(arrows)
         self.update()
+        if arrows and not self.isVisible():
+            self.show()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        if self._leaving:
-            old, drawn = self._leaving
-            painter.save()
-            painter.setOpacity(float(self._fade.currentValue()))
-            paint_arrow(painter, self.width(), old.start, old.end, drawn, old.colour,
-                        old.takes, old.framed)
-            painter.restore()
-        if self.current:
-            new = self.current
-            paint_arrow(painter, self.width(), new.start, new.end,
-                        float(self._motion.currentValue() or 0.0), new.colour, new.takes, new.framed)
+        for arrow in reversed(self.arrows):
+            paint_arrow(painter, self.width(), arrow)
 
 
 class EvalBar(_Glass):
@@ -319,13 +265,17 @@ class EvalBar(_Glass):
         font = painter.font()
         font.setPixelSize(10)
         font.setBold(True)
+        label = self._label.replace("1/2-1/2", "½")
+        wide = QFontMetricsF(font).horizontalAdvance(label)
+        if wide > self.WIDTH - 2:  # a long score gets smaller letters
+            font.setPixelSize(int(10 * (self.WIDTH - 2) / wide))
         painter.setFont(font)
         ahead = self._target >= 0.5  # the score stands at the leader's end
         painter.setPen(theirs if ahead else mine)
         painter.drawText(area.adjusted(-4, 6, 4, -6),
                          Qt.AlignmentFlag.AlignHCenter
                          | (Qt.AlignmentFlag.AlignBottom if ahead else Qt.AlignmentFlag.AlignTop),
-                         self._label)
+                         label)
         painter.setClipping(False)
         painter.setPen(QPen(QColor(140, 140, 140, 150), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -372,7 +322,7 @@ class AreaPicker(_Overlay):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 140))  # the words are readable on a white page
         painter.setPen(QColor("white"))
         font = painter.font()
         font.setPointSize(18)

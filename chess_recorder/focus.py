@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Optional, Tuple
 
-from .permissions import MAC
+from .permissions import MAC, WINDOWS
 
 _previous = None
 
@@ -66,3 +66,31 @@ def give_back(board: Optional[Tuple[float, float]] = None, from_anyone: bool = F
         return True
     except Exception:  # only a convenience
         return False
+
+
+_awake = None
+
+
+def stay_awake(on: bool) -> None:
+    """Systems let the timers of an app that isn't in front run late. Not while we play."""
+    global _awake
+    if WINDOWS:
+        from .windows import on_time
+
+        on_time(on)
+    if not MAC or on == (_awake is not None):
+        return
+    try:
+        from Foundation import (NSActivityLatencyCritical,
+                                NSActivityUserInitiatedAllowingIdleSystemSleep, NSProcessInfo)
+
+        info = NSProcessInfo.processInfo()
+        if on:
+            _awake = info.beginActivityWithOptions_reason_(
+                NSActivityLatencyCritical | NSActivityUserInitiatedAllowingIdleSystemSleep,
+                "Auto-play")
+        else:
+            info.endActivity_(_awake)
+            _awake = None
+    except Exception:  # only a convenience
+        _awake = None

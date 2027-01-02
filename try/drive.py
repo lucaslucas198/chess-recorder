@@ -9,7 +9,7 @@ except ImportError: NSWorkspace=None
 import mss,mss.tools
 def t(): return f"{time.time():.2f}"
 print(t(),"PERM screen",permissions.can_see_screen(),"mouse",permissions.can_use_mouse(),flush=True)
-app=QApplication([]); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
+app=QApplication([]); A.dress(app); g=app.primaryScreen().geometry(); print("SCREEN",g,app.primaryScreen().devicePixelRatio(),flush=True)
 LATER=[0]
 def at(ms,f): QTimer.singleShot(ms+LATER[0],f)
 w=A.Window(); menu=A.Menu(w.place,w.begin); LATER[0]=0
@@ -36,9 +36,9 @@ at(3500,lambda:(frames(),print(t(),"MAIN visible",w.isVisible(),"menu",menu.isVi
 LATER[0]=3200
 o=w.view.show_arrow; h=w.view.hide_arrow
 def show(*a): print(t(),"APP arrow",a,flush=True); return o(*a)
-def hide():
+def hide(*a):
     if w.view.arrow.current: print(t(),"APP arrow hidden",flush=True)
-    h()
+    h(*a)
 r_=w.view.show_result
 def result(*a): print(t(),"RESULT",a,flush=True); r_(*a); at(900,lambda:shot("win1")); at(1700,lambda:shot("win2")); at(5000,lambda:(log("after the end"),shot("win3"),w._open_gambits())); at(6500,lambda:(shot("a5"),w.gambit_window.close())); at(7500,lambda:(log("closed"),w.close()))
 w.view.show_result=result
@@ -77,8 +77,86 @@ def drag():
 from chess_recorder.openings import gambits
 gambit_key=next(g for g in gambits() if g.name=="Alien Gambit").key
 if "black" in sys.argv:
-    at(3000,lambda:(w.pace_dial.slider.setValue(w.pace_dial.slider.maximum()),w.auto.setChecked(True)))
+    at(3000,lambda:(w._pace_moved(.3,.3),w.auto.setChecked(True)))
     for k in range(5,60,6): at(k*1000,lambda k=k:(log("so far"),shot(f"b{k}")))
+elif "speed" in sys.argv:
+    # how long from their piece landing to our move, at several speeds
+    play_=w.controller.play; engine=w.controller.engine
+    def timed_play(*a):
+        b=time.perf_counter(); r=play_(*a); print(f"{time.time():.3f} PLAY",round(a[4],3),"thought",round(engine.think_time,3),"handed over in %.3f"%(time.perf_counter()-b),flush=True); return r
+    w.controller.play=timed_play
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
+    at(2000,lambda:(speed(.3),w.auto.setChecked(True)))
+    for k,s in ((14000,.5),(22000,1.0),(32000,2.0)): at(k,lambda s=s:speed(s))
+    at(43000,lambda:(log("after the speeds"),w.close()))
+elif "fast" in sys.argv:
+    play_=w.controller.play
+    def told(*a): print(f"{time.time():.3f} PLAY drag",a[3],flush=True); return play_(*a)
+    w.controller.play=told
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
+    at(1500,lambda:setattr(M,"position",(780,600))); at(2300,lambda:(speed(.1),w.auto.setChecked(True)))
+    at(15000,lambda:speed(.2)); at(24000,lambda:speed(.3))
+    at(33000,lambda:(log("after"),print(t(),"SWITCH still on =",w.auto.isChecked(),flush=True),w.close()))
+elif "wave" in sys.argv:
+    import subprocess
+    play_=w.controller.play
+    def told(*a): print(f"{time.time():.3f} PLAY drag",a[3],flush=True); return play_(*a)
+    w.controller.play=told
+    def speed(s): print(f"{time.time():.3f} PACE",s,flush=True); w._pace_moved(s,s)
+    c=w.mapToGlobal(w.rect().center()); at(1500,lambda:setattr(M,"position",(780,600)))
+    at(2000,lambda:subprocess.Popen([sys.executable,H+"/wave.py","36","700"]))
+    at(2300,lambda:(speed(.3),w.second.isChecked() or w.second.click(),w.auto.setChecked(True)))
+    at(1950,lambda:shot("board")); at(9000,lambda:shot("two"))
+    at(15000,lambda:speed(1.0)); at(27000,lambda:speed(.5))
+    at(39500,lambda:(log("after the waving"),print(t(),"SWITCH still on =",w.auto.isChecked(),flush=True),w.close()))
+elif "hand" in sys.argv:
+    # someone wants to switch it off in the middle of a move: another process pulls at the mouse
+    import subprocess
+    PULL="""
+import sys,time,math
+from pynput.mouse import Controller,Button
+c=Controller(); X,Y=map(float,sys.argv[1:3])
+for i in range(400):
+    x,y=c.position; d=math.hypot(X-x,Y-y)
+    if d<4: break
+    k=min(1,9/d); c.move(round((X-x)*k),round((Y-y)*k)); time.sleep(.01)
+print('at the switch after %.2f s'%(i*.01),flush=True); time.sleep(.12); c.press(Button.left); time.sleep(.07); c.release(Button.left)
+"""
+    ESC="""
+import time
+from pynput.keyboard import Controller,Key
+c=Controller(); c.press(Key.esc); time.sleep(.05); c.release(Key.esc)
+"""
+    def when_moving(f,tries=[0]):
+        if w.controller._playing is not None and not w.controller._playing.done(): f()
+        else: at(20-LATER[0],lambda:when_moving(f))
+    said=[None]
+    def look():
+        n=(w.auto.isChecked(),w.auto_text.isHidden(),bool(w.controller._playing and not w.controller._playing.done()))
+        if n!=said[0]: said[0]=n; print(t(),"AUTO on",n[0],"| moving",n[2],"|",w.controller.tracker.moves_text()[-24:],"|",w.controller.auto_problem,flush=True)
+    L=QTimer(); L.timeout.connect(look); L.start(10)
+    def pull():
+        s=w.auto.mapToGlobal(w.auto.rect().center()); print(t(),"HAND goes to the switch",s,"from",M.position,flush=True); subprocess.Popen([sys.executable,"-c",PULL,str(s.x()),str(s.y())])
+    def esc(): print(t(),"ESC",flush=True); subprocess.Popen([sys.executable,"-c",ESC])
+    try:
+        import Quartz; print("may hear keys:",Quartz.CGPreflightListenEventAccess(),"suppression call:",hasattr(Quartz,"CGSetLocalEventsSuppressionInterval"),flush=True)
+    except ImportError: pass
+    at(2000,lambda:(w._pace_moved(3.0,3.0),w.auto.setChecked(True)))
+    at(2500,lambda:when_moving(pull)); at(3500,lambda:shot("h1"))
+    at(13000,lambda:(print(t(),"SWITCH after the hand: on =",w.auto.isChecked(),flush=True),w.auto.setChecked(True)))
+    at(13500,lambda:when_moving(esc))
+    at(24000,lambda:(print(t(),"SWITCH after Esc: on =",w.auto.isChecked(),flush=True),w._pace_moved(0.3,0.3)))
+    at(26000,lambda:w.auto.setChecked(True))
+    at(24300,lambda:hand(lambda:(setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y())),print(t(),"RESTS on the switch",flush=True))))
+    at(32500,lambda:w._pace_moved(1.0,1.0)); at(33000,lambda:(log("after resting on the switch"),print(t(),"POINTER",M.position,w.auto.mapToGlobal(w.auto.rect().center()),flush=True),when_moving(lambda:hand(lambda:(M.press(Button.left),time.sleep(.09),M.release(Button.left))))))
+    def when_resting(f):
+        s=w.auto.mapToGlobal(w.auto.rect().center())
+        if (w.controller._playing is None or w.controller._playing.done()) and abs(M.position[0]-s.x())+abs(M.position[1]-s.y())<9: f()
+        else: at(10-LATER[0],lambda:when_resting(f))
+    at(35500,lambda:(print(t(),"SWITCH after a click during a move: on =",w.auto.isChecked(),flush=True),setattr(M,"position",(w.auto.mapToGlobal(w.auto.rect().center()).x(),w.auto.mapToGlobal(w.auto.rect().center()).y()))))
+    at(36500,lambda:(w._pace_moved(0.3,0.3),w.auto.setChecked(True)))
+    at(39500,lambda:when_resting(lambda:(print(t(),"CLICK while resting",flush=True),hand(lambda:(M.press(Button.left),time.sleep(.06),M.release(Button.left))))))
+    at(42500,lambda:(print(t(),"SWITCH after a click between moves: on =",w.auto.isChecked(),flush=True),shot("h2"),w.close()))
 elif "lose" in sys.argv:
     def own():  # a click on our own window: the browser must be back in front for the next move
         b=w.levels if hasattr(w,"levels") else w.level; p=b.mapToGlobal(b.rect().center()); print(t(),"CLICK our window",p,flush=True); click(p.x(),p.y())
@@ -94,6 +172,6 @@ else:
     at(9900,lambda:shot("a2"))
     at(13000,lambda:(log("after drag"),shot("a3"),w.auto.setChecked(True)))
     at(14000,lambda:print("BUTTON",A.button_down(),flush=True))
-    at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w.pace_dial.slider.setValue(w.pace_dial.slider.maximum())))
+    at(30000,lambda:(log("full strength, fastest"),shot("a4"),w._strength_chosen(0),w.level.set_now(0),w._pace_moved(.3,.3)))
 at(20000 if "lose" in sys.argv else 110000,lambda:(log("no end reached"),shot("late"),w.close()))
 app.exec()

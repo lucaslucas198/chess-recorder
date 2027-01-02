@@ -39,14 +39,6 @@ def _spring(t: float) -> float:
     return 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2 if t < 1 else 1.0
 
 
-def _rim(box: QRectF) -> QLinearGradient:
-    """Light along the edge of a piece of glass, most of it at the top."""
-    light = QLinearGradient(box.topLeft(), box.bottomLeft())
-    for where, strength in ((0, 120), (0.35, 26), (1, 52)):
-        light.setColorAt(where, QColor(255, 255, 255, strength))
-    return light
-
-
 def _clear(colour: QColor, strength: float) -> QColor:
     faint = QColor(colour)
     faint.setAlphaF(max(0.0, min(1.0, strength)))
@@ -168,7 +160,7 @@ class Menu(QWidget):
         self._frames.stop()
         event.accept()
         if self._gone() < 1:
-            QApplication.quit()
+            QApplication.exit()
 
     # -------------------------------------------------------------- painting
 
@@ -199,7 +191,7 @@ class Menu(QWidget):
         if gone:
             self._sweep(painter, gone)
         painter.restore()
-        painter.setPen(QPen(_rim(self._shape), 1.2))  # like glass
+        painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(card)
 
@@ -296,10 +288,10 @@ class Menu(QWidget):
             painter.restore()
 
         line("Chess Recorder", 252, 34, QColor("#ffffff"), QFont.Weight.Black, 0.3)
-        line("Your best move, right on the board", 306, 14, QColor("#a3abb4"),
+        line("Your best move, right on the board", 306, 14, QColor("#aab2bb"),
              QFont.Weight.Normal, 0.4)
-        pulse = 0.72 + 0.28 * math.sin(seconds * 2.6)
-        line("or press any key", 430, 12, _clear(QColor("#a3abb4"), pulse),
+        pulse = 0.87 + 0.13 * math.sin(seconds * 2.6)
+        line("or press any key", 430, 12, _clear(QColor("#aab2bb"), pulse),
              QFont.Weight.Normal, 0.6)
 
     def _buttons(self, painter: QPainter, seconds: float, come: float) -> None:
@@ -329,12 +321,6 @@ class Menu(QWidget):
         for where, light in ((0, 0), (0.5, 70), (1, 0)):
             shine.setColorAt(where, QColor(255, 255, 255, light))
         painter.fillRect(box, shine)
-        gloss = QLinearGradient(0, box.top(), 0, box.center().y())
-        gloss.setColorAt(0, QColor(255, 255, 255, 70))
-        gloss.setColorAt(1, QColor(255, 255, 255, 0))
-        painter.fillRect(QRectF(box.left(), box.top(), box.width(), box.height() / 2), gloss)
-        painter.setPen(QPen(_rim(box), 1.6))
-        painter.drawRoundedRect(box.adjusted(0.8, 0.8, -0.8, -0.8), 24.2, 24.2)
         font = QFont()
         font.setPixelSize(18)
         font.setWeight(QFont.Weight.Bold)

@@ -4,6 +4,7 @@ $PY try/web.py $3 > $O/site.log 2>&1 & W=$!; sleep 2
 FLAGS="--user-data-dir=$(mktemp -d) --no-first-run --no-default-browser-check --disable-sync --window-position=10,30 --window-size=680,660 --app=http://127.0.0.1:8123/"
 CHROME=/opt/pw-browsers/chromium; EXTRA=--no-sandbox
 [ "$(uname)" = Darwin ] && { CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; EXTRA=--use-mock-keychain; }
+case "$(uname)" in MINGW*|MSYS*) CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"; EXTRA=--disable-features=x;; esac
 "$CHROME" $EXTRA $FLAGS > $O/chrome.log 2>&1 & C=$!
 for i in $(seq 60); do grep -q opened $O/site.log && break; sleep 1; done; sleep 4
 command -v screencapture >/dev/null && screencapture -x $O/before.png

@@ -23,14 +23,22 @@ COMMON_PATHS = (
 )
 FIRST_ANSWER = 0.1  # seconds until the first move is shown; it is refined after
 THINK_TIME = 0.8
+BEST_THINK_TIME = 2.0  # at full strength, on our turn; the arrow is there long before
 WEAK_THINK_TIME = 0.3  # below full strength Stockfish chooses early on, on purpose
 WEAKEST, OWN_WEAKEST, STRONGEST = 400, 1320, 3190  # Stockfish's own levels start at 1320
+# A rating on Chess.com, and the engine strength that gives away as much in the same positions. From
+# about 25,000 positions out of 4,000 rated blitz and rapid games there (training/strength/). On games
+# that were not used for it, it misses the players by 9 % on average; the numbers taken as they
+# are missed by 26 %. Above 2700 there is little to go by: give or take 200 points.
+PLAYERS = ((400, 800), (600, 980), (800, 1130), (1000, 1250), (1200, 1370), (1400, 1500),
+           (1600, 1620), (1800, 1730), (2000, 1840), (2200, 1940), (2400, 2020), (2600, 2100),
+           (2800, 2190), (3000, 2280), (3190, 2370))
 # (how strong it plays, what to ask for). How far Stockfish looks ahead decides nearly all of its
 # strength, and that is a whole number: asked for 2100 it plays no better than asked for 2000. These
 # are the steps, from 12,686 games between its levels, counted up from 1320: give or take 20 points
-# at the start, 90 at 2600 and a few hundred at 3060. The last one is Stockfish's own word.
+# at the start, 90 at 2600.
 STEPS = ((1320, 1320), (1561, 1500), (1731, 1650), (1871, 1850), (1984, 2000), (2135, 2200),
-         (2277, 2450), (2446, 2600), (2596, 2700), (2785, 2800), (3061, 3000), (3190, 3190))
+         (2277, 2450), (2446, 2600))
 # Below 1320 it rates every move at a glance, and a move is drawn from those with this much
 # spread, in centipawns. Measured in about 1,700 games that lead down from 1320 step by step.
 SPREAD = ((285, 300), (470, 220), (660, 170), (850, 130), (1040, 100), (1186, 80), (1320, 63))
@@ -41,9 +49,15 @@ class Analysis(NamedTuple):
     white_share: float  # White's chance of winning, 0 to 1
     label: str  # short score for the bar, from the leader's side: "1.3" or "M3"
     final: bool
+    second: Optional[chess.Move] = None  # the next best, if two lines were asked for
 
 
-def level_for(elo: int) -> int:
+def strength_of(rating: int) -> float:
+    """How strong the engine has to be to play like someone with this rating."""
+    return float(np.interp(rating, *zip(*PLAYERS)))
+
+
+def level_for(elo: float) -> int:
     """What to ask of Stockfish for the next move. Between two steps it is now one, now the other."""
     for (low, weaker), (high, stronger) in zip(STEPS, STEPS[1:]):
         if elo < high:
@@ -51,13 +65,13 @@ def level_for(elo: int) -> int:
     return STEPS[-1][1]
 
 
-def depth_needed(elo: int) -> int:
+def depth_needed(elo: float) -> int:
     """How deep Stockfish has to look to choose its move at this rating (search.h, Skill)."""
     e = (elo - OWN_WEAKEST) / (STRONGEST - OWN_WEAKEST)
     return 1 + int(min(19.0, max(0.0, ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438)))
 
 
-def spread_for(elo: int) -> float:
+def spread_for(elo: float) -> float:
     ratings, spreads = zip(*SPREAD)
     return float(np.interp(elo, ratings, spreads))
 
@@ -83,6 +97,7 @@ class Engine:
         self.error = ""
         self.elo: Optional[int] = None  # None is full strength
         self.think_time = THINK_TIME
+        self.lines = 1  # 2 also looks for the second-best move
         self._wake = threading.Condition()
         self._wanted: Optional[chess.Board] = None
         self._running: Optional[chess.engine.SimpleAnalysisResult] = None
@@ -127,7 +142,9 @@ class Engine:
                         break
                     board, self._wanted = self._wanted, None
                 self._analyse(process, board)
-            except (chess.engine.EngineError, OSError) as error:
+            except Exception as error:  # whatever it is: without this thread there are no moves
+                if process:
+                    process.close()
                 self.error = str(error) or type(error).__name__
                 process = None
                 with self._wake:  # try again when there is a new position
@@ -138,7 +155,7 @@ class Engine:
         if process:
             try:
                 process.quit()
-            except (chess.engine.EngineError, TimeoutError):
+            except Exception:
                 process.close()
 
     def _launch(self) -> chess.engine.SimpleEngine:
@@ -156,16 +173,16 @@ class Engine:
         if board.is_game_over():
             return
         fen, elo, started, latest = board.fen(), self.elo, time.monotonic(), None
-        limited = elo is not None and elo >= OWN_WEAKEST
-        level = level_for(elo) if limited else OWN_WEAKEST
+        second, lines = None, self.lines
+        strength = strength_of(elo) if elo else None
+        limited = strength is not None and strength >= OWN_WEAKEST
+        level = level_for(strength) if limited else OWN_WEAKEST
         if "UCI_Elo" in process.options:
             process.configure({"UCI_LimitStrength": limited, "UCI_Elo": level})
-        chosen = _easy_move(process, board, elo) if elo and elo < OWN_WEAKEST else None
+        chosen = _easy_move(process, board, strength) if strength and not limited else None
         enough = min(WEAK_THINK_TIME, self.think_time) if elo else self.think_time
         deep = depth_needed(level) if limited else 0
-        # The highest levels may take longer, or they would be weaker than their number.
-        limit = chess.engine.Limit(time=max(enough, self.think_time) if deep > 8 else enough)
-        with process.analysis(board, limit) as analysis:
+        with process.analysis(board, chess.engine.Limit(time=enough), multipv=lines) as analysis:
             with self._wake:
                 if self._wanted is not None or self._closed:
                     return
@@ -177,9 +194,14 @@ class Engine:
                     if info.get("pv") and "score" in info and not (
                         info.get("lowerbound") or info.get("upperbound")
                     ):
-                        latest = info
+                        if info.get("multipv", 1) == 1:
+                            if lines > 1 and latest and latest["pv"][0] != info["pv"][0]:
+                                second = latest["pv"][0]  # until the new second line comes
+                            latest = info
+                        else:
+                            second = info["pv"][0]
                     if latest and time.monotonic() - started >= FIRST_ANSWER:
-                        self._answer = (fen, elo, _analysis(latest, final=False))
+                        self._answer = (fen, elo, _analysis(latest, False, second))
                     if elo and info.get("depth", 0) > deep and time.monotonic() - started >= enough:
                         analysis.stop()
                 if elo and not chosen:  # the lines show the best move, not the one it settles for
@@ -188,12 +210,15 @@ class Engine:
                 with self._wake:
                     self._running = None
         if latest and self._wanted is None:
-            found = _analysis(latest, final=True)
-            self._answer = (fen, elo, found._replace(move=chosen) if chosen else found)
+            found = _analysis(latest, True, second)
+            if chosen and chosen != found.move:  # then the best one is the other good move
+                second = _elsewhere(found.move, chosen) if lines > 1 else None
+                found = found._replace(move=chosen, second=second)
+            self._answer = (fen, elo, found)
 
 
-def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int) -> chess.Move:
-    """A move for a rating below Stockfish's own levels."""
+def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: float) -> chess.Move:
+    """A move for a strength below Stockfish's own levels."""
     spread = spread_for(elo)
 
     def worth(info: chess.engine.InfoDict) -> float:
@@ -205,16 +230,26 @@ def _easy_move(process: chess.engine.SimpleEngine, board: chess.Board, elo: int)
     return max((info for info in glance if info.get("pv")), key=worth)["pv"][0]
 
 
-def _analysis(info: chess.engine.InfoDict, final: bool) -> Analysis:
+def _elsewhere(second: Optional[chess.Move], best: chess.Move) -> Optional[chess.Move]:
+    """A pawn that becomes another piece would lie right under the first arrow."""
+    if second and (second.from_square, second.to_square) != (best.from_square, best.to_square):
+        return second
+    return None
+
+
+def _analysis(info: chess.engine.InfoDict, final: bool,
+              second: Optional[chess.Move] = None) -> Analysis:
+    best = info["pv"][0]
+    second = _elsewhere(second, best)
     score = info["score"].white()
     mate = score.mate()
     if mate is not None:
         white_wins = score > chess.engine.Cp(0)
-        return Analysis(info["pv"][0], float(white_wins), f"M{abs(mate)}", final)
+        return Analysis(best, float(white_wins), f"M{abs(mate)}", final, second)
     points = score.score()
     # The curve Lichess uses to turn a score into a chance of winning.
     share = 1 / (1 + math.exp(-0.00368208 * points))
-    return Analysis(info["pv"][0], share, f"{abs(points) / 100:.1f}", final)
+    return Analysis(best, share, f"{abs(points) / 100:.1f}", final, second)
 
 
 def verdict(share: float, label: str) -> str:

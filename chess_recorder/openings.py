@@ -10,6 +10,7 @@ from typing import Dict, List, NamedTuple, Optional
 import chess
 
 DATA = Path(__file__).with_name("openings.json")
+REPLIES = Path(__file__).with_name("replies.json")
 
 
 class Gambit(NamedTuple):
@@ -45,7 +46,20 @@ class Step(NamedTuple):
     move: chess.Move
     gambit: Gambit
     number: int  # which of the player's own moves in the line this is
-    total: int
+    total: int  # 0 once the gambit itself is played and this answers one of their usual replies
+
+
+class Reply(NamedTuple):
+    """What opponents play against a gambit, and the answer to it."""
+    move: str
+    share: Optional[float]  # of the real games; None if there were too few
+    answer: str
+    then: List["Reply"]  # the most usual first
+
+    @property
+    def line(self) -> List[str]:
+        """This reply, the answer, and how it usually goes on."""
+        return [self.move, self.answer] + (self.then[0].line if self.then else [])
 
 
 @lru_cache(maxsize=1)
@@ -67,6 +81,18 @@ def opening_name(board: chess.Board) -> str:
 def gambits() -> List[Gambit]:
     return [Gambit(g["name"], g["white"], g["against"], g["moves"].split(), g["idea"], g["score"])
             for g in _data()["gambits"]]
+
+
+@lru_cache(maxsize=1)
+def _replies() -> dict:
+    return json.loads(REPLIES.read_text(encoding="utf-8"))
+
+
+def replies(gambit: Gambit) -> List[Reply]:
+    """Their usual replies once the gambit is played (training/gambits/ found the answers)."""
+    def read(tree: dict) -> List[Reply]:
+        return [Reply(move, share, answer, read(then)) for move, (share, answer, then) in tree.items()]
+    return read(_replies().get(gambit.key, {}))
 
 
 @lru_cache(maxsize=8192)
@@ -122,12 +148,13 @@ class Plan:
     def __init__(self, keys: List[str] = ()) -> None:
         self.keys: List[str] = []
         self._steps: Dict[str, Step] = {}
+        self._answers: Dict[str, Step] = {}
         for key in keys:
             self.set(key, True)
 
     def set(self, key: str, on: bool) -> None:
         self.keys = [k for k in self.keys if k != key] + ([key] if on else [])
-        self._steps = {}
+        self._steps, self._answers = {}, {}
         for each in self.keys:
             try:
                 self._learn(self._find(each))
@@ -152,6 +179,17 @@ class Plan:
                 steps[board.epd()] = Step(move, gambit, ply // 2 + 1, total)
             board.push(move)
         self._steps.update(steps)
+        self._study(gambit, board, replies(gambit))
+
+    def _study(self, gambit: Gambit, board: chess.Board, found: List[Reply]) -> None:
+        for reply in found:
+            board.push(board.parse_uci(reply.move))
+            answer = board.parse_uci(reply.answer)
+            self._answers[board.epd()] = Step(answer, gambit, board.fullmove_number, 0)
+            board.push(answer)
+            self._study(gambit, board, reply.then)
+            board.pop()
+            board.pop()
 
     def offers(self, board: chess.Board) -> List[Gambit]:
         """Gambits that fit what the opponent played, and are not on yet."""
@@ -161,4 +199,5 @@ class Plan:
 
     def next(self, board: chess.Board) -> Optional[Step]:
         """The gambit's move here. Works by position, so move order is free."""
-        return self._steps.get(board.epd())
+        place = board.epd()
+        return self._steps.get(place) or self._answers.get(place)
