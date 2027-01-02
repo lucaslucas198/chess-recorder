@@ -15,23 +15,25 @@ from .vision import EMPTY, UNKNOWN, split_cells
 
 MODEL = Path(__file__).with_name("pieces.onnx")
 LABELS = "PNBRQKpnbrqk" + EMPTY
-# Every square must be at least this likely. In tests on piece sets the network
-# had never seen, 899 of 900 boards were read right or refused at this level.
+# Every square must be at least this likely. On 640 boards with piece sets neither had seen, 7 were
+# read wrong without noticing (13 with the network before it); the others were right or refused.
 MIN_SURE = 0.7
 MIN_SURE_BY_RULES = 0.2  # enough where the rules struck out the first choice
+DOUBT = 0.003  # where the numbers look odd, even this little chance of the other side is too much
 
 
 def mixed_up(symbols: List[str]) -> str:
-    """The men whose side can't be right: more than eight pawns, or more bishops (rooks ...) than
-    promoting allows while the other side has none."""
+    """The men whose side can't be right: more than eight pawns, or men the other side has none of
+    while there are more here than a set holds. Only queens are really promoted to."""
     wrong = ""
     for side, other in (("PNBRQ", "pnbrq"), ("pnbrq", "PNBRQ")):
-        count = [symbols.count(man) for man in side]
-        extra = [0] + [max(0, n - most) for n, most in zip(count[1:], (2, 2, 2, 1))]
-        if count[0] > 8:
+        count = {man: symbols.count(man) for man in side}
+        if count[side[0]] > 8:
             wrong += side[0]
-        elif count[0] + sum(extra) > 8:
-            wrong += "".join(man for man, twin, n in zip(side, other, extra) if n and twin not in symbols)
+        wrong += "".join(man for man, twin in zip(side[1:4], other[1:4])
+                         if count[man] > 2 and twin not in symbols)
+        if count[side[4]] > 1 + 8 - count[side[0]] and other[4] not in symbols:
+            wrong += side[4]
     return wrong
 
 
@@ -77,7 +79,9 @@ class AiReader:
             for square, label in enumerate(best)
         ]
         for kind in mixed_up(symbols):
-            symbols = [UNKNOWN if symbol == kind else symbol for symbol in symbols]
+            places = [square for square, symbol in enumerate(symbols) if symbol == kind]
+            if sure[places, LABELS.index(kind.swapcase())].max() >= DOUBT:
+                symbols = [UNKNOWN if symbol == kind else symbol for symbol in symbols]
         return symbols
 
     @staticmethod

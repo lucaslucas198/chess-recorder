@@ -245,7 +245,7 @@ class Controller:
             if (now - self._lost_since >= COVERED_FOR
                     and (self._reading is None or self._overlaid) and self._ended_unseen(now)):
                 return True
-            self._lost = now - self._lost_since > LOST_AFTER
+            self._lost = now - self._lost_since > LOST_AFTER and not self._shows_the_end()
             if self._lost or self._overlaid:
                 self._patience = 1  # the arrow made way for a reason
             if self._lost:
@@ -502,6 +502,15 @@ class Controller:
 
         return (len(self._raw) == 64 and fits(move.from_square) and fits(move.to_square)
                 and sum(map(fits, chess.SQUARES)) >= 36)
+
+    def _shows_the_end(self) -> bool:
+        """True if this is still the game that has ended, with the site's window over it."""
+        board = self.tracker.board
+        if not self.tracker.synced or not board.is_game_over() or len(self._raw) != 64:
+            return False
+        final = self._as_symbols(board.piece_map())
+        others = sum(seen not in (UNKNOWN, EMPTY, man) for seen, man in zip(self._raw, final))
+        return others <= 3 and sum(seen == man for seen, man in zip(self._raw, final)) >= 28
 
     def _look_at(self, frame: np.ndarray) -> List[str]:
         """A symbol for every square, some perhaps unknown."""
