@@ -1,0 +1,172 @@
+1798873645.99 PERM screen True mouse True
+SCREEN PySide6.QtCore.QRect(0, 0, 1024, 768) 1.0
+1798873646.87 FRONT US
+1798873646.87 FACE ((), False)
+1798873648.62 PRESS
+2027-01-02 07:07:29.562 Python[2934:13356] NSWindow warning: adding an unknown subview: <NSVisualEffectView: 0x122990d10>. Break on NSLog to debug.
+2027-01-02 07:07:29.577 Python[2934:13356] Call stack:
+(
+	0   AppKit                              0x0000000185e68a70 -[NSThemeFrame addSubview:] + 116
+	1   AppKit                              0x0000000185e685d0 -[NSView addSubview:positioned:relativeTo:] + 360
+	2   AppKit                              0x0000000185e683e4 -[NSThemeFrame addSubview:positioned:relativeTo:] + 52
+	3   libffi.dylib                        0x00000001945ef050 ffi_call_SYSV + 80
+	4   libffi.dylib                        0x00000001945f7af0 ffi_call_int + 1220
+	5   _objc.cpython-313-darwin.so         0x0000000114d37eb4 PyObjCFFI_Caller + 1296
+	6   _objc.cpython-313-darwin.so         0x0000000114d6adc4 objcsel_vectorcall + 1056
+	7   Python                              0x0000000105b4fc78 PyObject_Vectorcall + 84
+	8   Python                              0x0000000105d0850c _PyEval_EvalFrameDefault + 35944
+	9   Python                              0x0000000105b54d7c method_vectorcall + 440
+	10  QtWidgets.abi3.so                   0x000000010aae0738 _ZN14QWidgetWrapper15sbk_o_showEventEPKcS1_RN8Shiboken8GilStateERKNS2_10AutoDecRefEP10QShowEvent + 124
+	11  QtWidgets.abi3.so                   0x000000010aae0640 _ZN14QWidgetWrapper9showEventEP10QShowEvent + 128
+	12  QtWidgets                           0x000000010b6fe02c _ZN7QWidget5eventEP6QEvent + 116
+	13  QtWidgets.abi3.so                   0x000000010aadd6c0 _ZN14QWidgetWrapper5eventEP6QEvent + 176
+	14  QtWidgets                           0x000000010b6b0a94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	15  QtWidgets                           0x000000010b6b1b14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	16  QtWidgets.abi3.so                   0x000000010ae64bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	17  QtCore                              0x00000001065ef730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	18  QtWidgets                           0x000000010b6fbf3c _ZN14QWidgetPrivate11show_helperEv + 172
+	19  QtWidgets                           0x000000010b6fdb74 _ZN14QWidgetPrivate10setVisibleEb + 1432
+	20  QtWidgets                           0x000000010b6fd38c _ZN7QWidget10setVisibleEb + 780
+	21  QtWidgets.abi3.so                   0x000000010aae0474 _ZN14QWidgetWrapper10setVisibleEb + 172
+	22  QtWidgets.abi3.so                   0x000000010ab232e8 _ZL20Sbk_QWidgetFunc_showP7_object + 80
+	23  Python                              0x0000000105bda080 cfunction_vectorcall_NOARGS + 100
+	24  Python                              0x0000000105d0850c _PyEval_EvalFrameDefault + 35944
+	25  Python                              0x0000000105b54c54 method_vectorcall + 144
+	26  libpyside6.abi3.6.12.dylib          0x00000001055f2df4 _ZL26callPythonMetaMethodHelperRK5QListI10QByteArrayEPKcPPvP7_object + 444
+	27  libpyside6.abi3.6.12.dylib          0x00000001055f25c4 _ZN6PySide13SignalManager20callPythonMetaMethodE11QMetaMethodPPvP7_object + 108
+	28  libpyside6.abi3.6.12.dylib          0x00000001055f2404 _ZN20SignalManagerPrivate16qtPythonMetacallEP7QObjectPK11QMetaObjectRK11QMetaMethodiPPv + 820
+	29  libpyside6.abi3.6.12.dylib          0x00000001055f2c18 _ZN6PySide13SignalManager11qt_metacallEP7QObjectN11QMetaObject4CallEiPPv + 1032
+	30  QtCore                              0x000000010664398c _ZN11QMetaObject8activateEP7QObjectPKS_iPPv + 3732
+	31  QtCore                              0x0000000106657a60 _ZN6QTimer10timerEventEP11QTimerEvent + 216
+	32  QtCore.abi3.so                      0x000000010719e2f0 _ZN13QTimerWrapper10timerEventEP11QTimerEvent + 140
+	33  QtCore                              0x000000010663b13c _ZN7QObject5eventEP6QEvent + 656
+	34  QtCore.abi3.so                      0x000000010719e0dc _ZN13QTimerWrapper5eventEP6QEvent + 140
+	35  QtWidgets                           0x000000010b6b0a94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	36  QtWidgets                           0x000000010b6b1b14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	37  QtWidgets.abi3.so                   0x000000010ae64bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	38  QtCore                              0x00000001065ef730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	39  QtCore                              0x000000010679b4e8 _ZN14QTimerInfoList14activateTimersEv + 1284
+	40  libqcocoa.dylib                     0x00000001168e4b90 qt_plugin_instance + 53616
+	41  CoreFoundation                      0x0000000181f233e4 __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__ + 28
+	42  CoreFoundation                      0x0000000181f23378 __CFRunLoopDoSource0 + 172
+	43  CoreFoundation                      0x0000000181f230e4 __CFRunLoopDoSources0 + 232
+	44  CoreFoundation                      0x0000000181f21d38 __CFRunLoopRun + 840
+	45  CoreFoundation                      0x0000000181f21368 CFRunLoopRunSpecific + 572
+	46  HIToolbox                           0x000000018d9cf27c RunCurrentEventLoopInMode + 324
+	47  HIToolbox                           0x000000018d9d24e8 ReceiveNextEventCommon + 676
+	48  HIToolbox                           0x000000018db5d484 _BlockUntilNextEventMatchingListInModeWithFilter + 76
+	49  AppKit                              0x0000000185e47a34 _DPSNextEvent + 684
+	50  AppKit                              0x00000001867e65cc -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] + 688
+	51  AppKit                              0x0000000185e3abe4 -[NSApplication run] + 480
+	52  libqcocoa.dylib                     0x00000001168e5800 qt_plugin_instance + 56800
+	53  QtCore                              0x00000001065f86f4 _ZN10QEventLoop4execE6QFlagsINS_17ProcessEventsFlagEE + 576
+	54  QtCore                              0x00000001065ef428 _ZN16QCoreApplication4execEv + 228
+	55  QtWidgets.abi3.so                   0x000000010ae9a044 _ZL25Sbk_QApplicationFunc_execP7_object + 44
+	56  Python                              0x0000000105bda080 cfunction_vectorcall_NOARGS + 100
+	57  Python                              0x0000000105d0850c _PyEval_EvalFrameDefault + 35944
+	58  Python                              0x0000000105cfcee0 PyEval_EvalCode + 132
+	59  Python                              0x0000000105db81e4 run_eval_code_obj + 100
+	60  Python                              0x0000000105db7b10 run_mod + 148
+	61  Python                              0x0000000105db6068 _PyRun_File + 156
+	62  Python                              0x0000000105db59b0 _PyRun_SimpleFile + 260
+	63  Python                              0x0000000105db55ec _PyRun_AnyFile + 80
+	64  Python                              0x0000000105de1e2c pymain_run_file_obj + 160
+	65  Python                              0x0000000105de135c pymain_run_file + 76
+	66  Python                              0x0000000105de0710 Py_RunMain + 1084
+	67  Python                              0x0000000105de2138 pymain_main + 476
+	68  Python                              0x0000000105de2294 Py_BytesMain + 44
+	69  dyld                                0x0000000181a96b98 start + 6076
+)
+1798873649.63 FACE ((), True)
+1798873650.46 FRAMES menu 29 gap median 76 ms, longest 112 ms, painting 3.0 ms
+1798873650.46 FRAMES way in 14 gap median 74 ms, longest 290 ms, painting 1.9 ms
+1798873650.46 MAIN visible True menu False opacity 1.0 timer True
+1798873650.46 FRONT Google Chrome 2721
+1798873650.81 APP arrow (((3, 6), (3, 4), False), False, None)
+1798873650.87 FACE (('move', 'p', 'False'), True)
+1798873652.18 APP arrow (((1, 7), (2, 5), False), False, None)
+1798873652.28 FACE (('move', 'n', 'False'), True)
+1798873653.10 APP arrow hidden
+1798873653.67 FACE ((), True)
+1798873654.54 APP arrow (((5, 6), (5, 4), False), False, None)
+1798873654.63 APP arrow hidden
+1798873654.63 FACE (('move', 'p', 'False'), True)
+1798873654.95 STATE so far Pawn to c5 | Slightly better | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2
+1798873655.23 FACE ((), True)
+1798873656.09 APP arrow (((6, 7), (5, 5), False), False, None)
+1798873656.16 FACE (('move', 'n', 'False'), True)
+1798873656.18 APP arrow hidden
+1798873656.59 FACE ((), True)
+1798873657.53 APP arrow (((3, 6), (3, 4), False), False, None)
+1798873657.55 FACE (('move', 'p', 'False'), True)
+1798873657.62 APP arrow hidden
+1798873658.09 FACE ((), True)
+1798873658.97 APP arrow (((4, 6), (4, 4), False), False, None)
+1798873658.99 FACE (('move', 'p', 'False'), True)
+1798873659.11 APP arrow hidden
+1798873659.45 FACE ((), True)
+1798873660.41 APP arrow (((2, 7), (4, 5), False), False, None)
+1798873660.42 FACE (('move', 'b', 'False'), True)
+1798873660.53 APP arrow hidden
+1798873660.53 STATE so far Bishop to d6 | You're better | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2 c5 3. Ra1 Nc6 4. Ra2 e5 5. Ra1 d5 6. Ra2
+1798873660.96 FACE ((), True)
+1798873662.04 APP arrow (((4, 7), (7, 4), False), False, None)
+1798873662.06 FACE (('move', 'q', 'False'), True)
+1798873662.17 APP arrow hidden
+1798873662.58 FACE ((), True)
+1798873663.55 APP arrow (((4, 4), (4, 3), False), False, None)
+1798873663.57 FACE (('move', 'p', 'False'), True)
+1798873663.64 APP arrow hidden
+1798873664.07 FACE ((), True)
+1798873665.03 APP arrow (((3, 4), (3, 3), False), False, None)
+1798873665.04 FACE (('move', 'p', 'False'), True)
+1798873665.17 APP arrow hidden
+1798873665.58 FACE ((), True)
+1798873666.53 APP arrow (((3, 7), (1, 7), False), False, None)
+1798873666.56 STATE so far Castle kingside | You're winning | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2 c5 3. Ra1 Nc6 4. Ra2 e5 5. Ra1 d5 6. Ra2 Bd6 7. Ra1 Qa5 8. Ra2 d4 9. Ra1 e4 10. Ra2
+1798873666.65 FACE (('move', 'k', 'False'), True)
+1798873666.65 APP arrow hidden
+1798873667.08 FACE ((), True)
+1798873668.02 APP arrow (((5, 7), (1, 3), False), False, None)
+1798873668.09 FACE (('move', 'b', 'False'), True)
+1798873668.16 APP arrow hidden
+1798873668.65 FACE ((), True)
+1798873669.55 APP arrow (((5, 4), (5, 3), False), False, None)
+1798873669.56 FACE (('move', 'p', 'False'), True)
+1798873669.67 APP arrow hidden
+1798873670.09 FACE ((), True)
+1798873670.97 APP arrow (((2, 7), (3, 7), False), False, None)
+1798873670.98 FACE (('move', 'r', 'False'), True)
+1798873671.07 APP arrow hidden
+1798873671.57 FACE ((), True)
+1798873672.46 APP arrow (((3, 3), (3, 2), False), False, None)
+1798873672.47 STATE so far Pawn to e3 | You're winning | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2 c5 3. Ra1 Nc6 4. Ra2 e5 5. Ra1 d5 6. Ra2 Bd6 7. Ra1 Qa5 8. Ra2 d4 9. Ra1 e4 10. Ra2 O-O 11. Ra1 Bg4 12. Ra2 c4 13. Ra1 Rfe8 14. Ra2
+1798873672.54 FACE (('move', 'p', 'False'), True)
+1798873672.61 APP arrow hidden
+1798873672.97 FACE ((), True)
+1798873673.91 APP arrow (((3, 2), (2, 1), True), False, None)
+1798873673.93 FACE (('move', 'p', 'False'), True)
+1798873674.04 APP arrow hidden
+1798873674.37 FACE ((), True)
+1798873675.40 APP arrow (((2, 5), (3, 3), False), False, None)
+1798873675.46 FACE (('move', 'n', 'False'), True)
+1798873675.50 APP arrow hidden
+1798873675.86 FACE ((), True)
+1798873676.80 APP arrow (((7, 4), (5, 6), False), False, None)
+1798873676.81 FACE (('move', 'q', 'False'), True)
+1798873676.88 APP arrow hidden
+1798873677.47 FACE ((), True)
+1798873678.20 APP arrow (((4, 5), (1, 2), False), False, None)
+1798873678.21 FACE (('move', 'b', 'False'), True)
+1798873678.29 APP arrow hidden
+1798873678.51 STATE so far Bishop to g3 | Checkmate in 2 | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2 c5 3. Ra1 Nc6 4. Ra2 e5 5. Ra1 d5 6. Ra2 Bd6 7. Ra1 Qa5 8. Ra2 d4 9. Ra1 e4 10. Ra2 O-O 11. Ra1 Bg4 12. Ra2 c4 13. Ra1 Rfe8 14. Ra2 e3 15. Ra1 exf2+ 16. Kxf2 Ne4+ 17. Ke1 Qc7 18. Ra2
+1798873678.80 FACE ((), True)
+1798873679.64 APP arrow (((5, 6), (1, 2), True), False, None)
+1798873679.71 FACE (('move', 'q', 'False'), True)
+1798873679.78 APP arrow hidden
+1798873680.07 RESULT (True, False)
+1798873680.09 FACE (('result', 'False', 'False'), True)
+1798873684.49 STATE so far You won! | Checkmate | Anderssen's Opening |  | elo None |  | 1. a3 Nf6 2. Ra2 c5 3. Ra1 Nc6 4. Ra2 e5 5. Ra1 d5 6. Ra2 Bd6 7. Ra1 Qa5 8. Ra2 d4 9. Ra1 e4 10. Ra2 O-O 11. Ra1 Bg4 12. Ra2 c4 13. Ra1 Rfe8 14. Ra2 e3 15. Ra1 exf2+ 16. Kxf2 Ne4+ 17. Ke1 Qc7 18. Ra2 Bg3+ 19. hxg3 Qxg3#
+1798873688.48 STATE after the end You won! | Checkmate |  |  | elo None |  | 
+1798873690.50 STATE so far You won! | Checkmate |  |  | elo None |  | 
+1798873690.55 STATE closed You won! | Checkmate |  |  | elo None |  | 

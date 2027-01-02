@@ -1,0 +1,10 @@
+[Event "Recorded from screen"]
+[Site "?"]
+[Date "2027.01.02"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "0-1"]
+[RecorderSide "Black"]
+
+1. a3 { [%eval 0.00] } 1... Nf6 { [%eval -0.01] } 2. Ra2 { [%eval -0.91] } 2... c5 { [%eval -0.56] } 3. Ra1 { [%eval -0.99] } 3... Nc6 { [%eval -1.01] } 4. Ra2 { [%eval -1.90] } 4... e5 { [%eval -1.83] } 5. Ra1 { [%eval -1.98] } 5... d5 { [%eval -2.22] } 6. Ra2 { [%eval -3.71] } 6... Bd6 { [%eval -3.65] } 7. Ra1 { [%eval -4.00] } 7... Qa5 { [%eval -3.40] } 8. Ra2 { [%eval -5.91] } 8... d4 { [%eval -5.87] } 9. Ra1 { [%eval -6.48] } 9... e4 { [%eval -6.47] } 10. Ra2 { [%eval -7.43] } 10... O-O { [%eval -7.01] } 11. Ra1 { [%eval -7.68] } 11... Bg4 { [%eval -7.48] } 12. Ra2 { [%eval -8.09] } 12... c4 { [%eval -8.47] } 13. Ra1 { [%eval -8.81] } 13... Rfe8 { [%eval -8.75] } 14. Ra2 { [%eval -9.19] } 14... e3 { [%eval -10.63] } 15. Ra1 { [%eval #-6] } 15... exf2+ { [%eval #-5] } 16. Kxf2 { [%eval #-5] } 16... Ne4+ { [%eval #-4] } 17. Ke1 { [%eval #-4] } 17... Qc7 { [%eval #-3] } 18. Ra2 { [%eval #-2] } 18... Bg3+ { [%eval #-1] } 19. hxg3 { [%eval #-1] } 19... Qxg3# 0-1

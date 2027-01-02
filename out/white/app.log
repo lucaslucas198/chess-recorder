@@ -1,0 +1,174 @@
+1798873574.11 PERM screen True mouse True
+SCREEN PySide6.QtCore.QRect(0, 0, 1024, 768) 1.0
+1798873575.27 FRONT US
+1798873575.27 FACE ((), False)
+1798873576.98 PRESS
+2027-01-02 07:06:18.080 Python[1344:7129] NSWindow warning: adding an unknown subview: <NSVisualEffectView: 0x1321adbf0>. Break on NSLog to debug.
+2027-01-02 07:06:18.129 Python[1344:7129] Call stack:
+(
+	0   AppKit                              0x0000000185e68a70 -[NSThemeFrame addSubview:] + 116
+	1   AppKit                              0x0000000185e685d0 -[NSView addSubview:positioned:relativeTo:] + 360
+	2   AppKit                              0x0000000185e683e4 -[NSThemeFrame addSubview:positioned:relativeTo:] + 52
+	3   libffi.dylib                        0x00000001945ef050 ffi_call_SYSV + 80
+	4   libffi.dylib                        0x00000001945f7af0 ffi_call_int + 1220
+	5   _objc.cpython-313-darwin.so         0x0000000114493eb4 PyObjCFFI_Caller + 1296
+	6   _objc.cpython-313-darwin.so         0x00000001144c6dc4 objcsel_vectorcall + 1056
+	7   Python                              0x000000010516fc78 PyObject_Vectorcall + 84
+	8   Python                              0x000000010532850c _PyEval_EvalFrameDefault + 35944
+	9   Python                              0x0000000105174d7c method_vectorcall + 440
+	10  QtWidgets.abi3.so                   0x000000010a29c738 _ZN14QWidgetWrapper15sbk_o_showEventEPKcS1_RN8Shiboken8GilStateERKNS2_10AutoDecRefEP10QShowEvent + 124
+	11  QtWidgets.abi3.so                   0x000000010a29c640 _ZN14QWidgetWrapper9showEventEP10QShowEvent + 128
+	12  QtWidgets                           0x000000010aeba02c _ZN7QWidget5eventEP6QEvent + 116
+	13  QtWidgets.abi3.so                   0x000000010a2996c0 _ZN14QWidgetWrapper5eventEP6QEvent + 176
+	14  QtWidgets                           0x000000010ae6ca94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	15  QtWidgets                           0x000000010ae6db14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	16  QtWidgets.abi3.so                   0x000000010a620bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	17  QtCore                              0x0000000105dab730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	18  QtWidgets                           0x000000010aeb7f3c _ZN14QWidgetPrivate11show_helperEv + 172
+	19  QtWidgets                           0x000000010aeb9b74 _ZN14QWidgetPrivate10setVisibleEb + 1432
+	20  QtWidgets                           0x000000010aeb938c _ZN7QWidget10setVisibleEb + 780
+	21  QtWidgets.abi3.so                   0x000000010a29c474 _ZN14QWidgetWrapper10setVisibleEb + 172
+	22  QtWidgets.abi3.so                   0x000000010a2df2e8 _ZL20Sbk_QWidgetFunc_showP7_object + 80
+	23  Python                              0x00000001051fa080 cfunction_vectorcall_NOARGS + 100
+	24  Python                              0x000000010532850c _PyEval_EvalFrameDefault + 35944
+	25  Python                              0x0000000105174c54 method_vectorcall + 144
+	26  libpyside6.abi3.6.12.dylib          0x000000010505adf4 _ZL26callPythonMetaMethodHelperRK5QListI10QByteArrayEPKcPPvP7_object + 444
+	27  libpyside6.abi3.6.12.dylib          0x000000010505a5c4 _ZN6PySide13SignalManager20callPythonMetaMethodE11QMetaMethodPPvP7_object + 108
+	28  libpyside6.abi3.6.12.dylib          0x000000010505a404 _ZN20SignalManagerPrivate16qtPythonMetacallEP7QObjectPK11QMetaObjectRK11QMetaMethodiPPv + 820
+	29  libpyside6.abi3.6.12.dylib          0x000000010505ac18 _ZN6PySide13SignalManager11qt_metacallEP7QObjectN11QMetaObject4CallEiPPv + 1032
+	30  QtCore                              0x0000000105dff98c _ZN11QMetaObject8activateEP7QObjectPKS_iPPv + 3732
+	31  QtCore                              0x0000000105e13a60 _ZN6QTimer10timerEventEP11QTimerEvent + 216
+	32  QtCore.abi3.so                      0x000000010695a2f0 _ZN13QTimerWrapper10timerEventEP11QTimerEvent + 140
+	33  QtCore                              0x0000000105df713c _ZN7QObject5eventEP6QEvent + 656
+	34  QtCore.abi3.so                      0x000000010695a0dc _ZN13QTimerWrapper5eventEP6QEvent + 140
+	35  QtWidgets                           0x000000010ae6ca94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	36  QtWidgets                           0x000000010ae6db14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	37  QtWidgets.abi3.so                   0x000000010a620bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	38  QtCore                              0x0000000105dab730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	39  QtCore                              0x0000000105f574e8 _ZN14QTimerInfoList14activateTimersEv + 1284
+	40  libqcocoa.dylib                     0x0000000116050b90 qt_plugin_instance + 53616
+	41  CoreFoundation                      0x0000000181f233e4 __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__ + 28
+	42  CoreFoundation                      0x0000000181f23378 __CFRunLoopDoSource0 + 172
+	43  CoreFoundation                      0x0000000181f230e4 __CFRunLoopDoSources0 + 232
+	44  CoreFoundation                      0x0000000181f21d38 __CFRunLoopRun + 840
+	45  CoreFoundation                      0x0000000181f21368 CFRunLoopRunSpecific + 572
+	46  HIToolbox                           0x000000018d9cf27c RunCurrentEventLoopInMode + 324
+	47  HIToolbox                           0x000000018d9d24e8 ReceiveNextEventCommon + 676
+	48  HIToolbox                           0x000000018db5d484 _BlockUntilNextEventMatchingListInModeWithFilter + 76
+	49  AppKit                              0x0000000185e47a34 _DPSNextEvent + 684
+	50  AppKit                              0x00000001867e65cc -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] + 688
+	51  AppKit                              0x0000000185e3abe4 -[NSApplication run] + 480
+	52  libqcocoa.dylib                     0x0000000116051800 qt_plugin_instance + 56800
+	53  QtCore                              0x0000000105db46f4 _ZN10QEventLoop4execE6QFlagsINS_17ProcessEventsFlagEE + 576
+	54  QtCore                              0x0000000105dab428 _ZN16QCoreApplication4execEv + 228
+	55  QtWidgets.abi3.so                   0x000000010a656044 _ZL25Sbk_QApplicationFunc_execP7_object + 44
+	56  Python                              0x00000001051fa080 cfunction_vectorcall_NOARGS + 100
+	57  Python                              0x000000010532850c _PyEval_EvalFrameDefault + 35944
+	58  Python                              0x000000010531cee0 PyEval_EvalCode + 132
+	59  Python                              0x00000001053d81e4 run_eval_code_obj + 100
+	60  Python                              0x00000001053d7b10 run_mod + 148
+	61  Python                              0x00000001053d6068 _PyRun_File + 156
+	62  Python                              0x00000001053d59b0 _PyRun_SimpleFile + 260
+	63  Python                              0x00000001053d55ec _PyRun_AnyFile + 80
+	64  Python                              0x0000000105401e2c pymain_run_file_obj + 160
+	65  Python                              0x000000010540135c pymain_run_file + 76
+	66  Python                              0x0000000105400710 Py_RunMain + 1084
+	67  Python                              0x0000000105402138 pymain_main + 476
+	68  Python                              0x0000000105402294 Py_BytesMain + 44
+	69  dyld                                0x0000000181a96b98 start + 6076
+)
+1798873578.17 FACE ((), True)
+1798873578.54 FRAMES menu 40 gap median 44 ms, longest 166 ms, painting 2.8 ms
+1798873578.54 FRAMES way in 14 gap median 66 ms, longest 231 ms, painting 2.4 ms
+1798873578.54 MAIN visible True menu False opacity 1.0 timer True
+1798873578.63 FRONT Google Chrome 1275
+1798873579.65 APP arrow (((4, 6), (4, 4), False), False, None)
+1798873579.78 FACE (('move', 'P', 'False'), True)
+1798873582.48 STATE start Pawn to e4 | Even game |  |  | elo None |  | 
+1798873584.51 APP arrow hidden
+1798873584.64 APP arrow (((4, 6), (4, 4), False), True, None)
+1798873584.83 FACE (('move', 'P', 'True'), True)
+1798873585.35 APP arrow hidden
+1798873585.48 APP arrow (((4, 6), (4, 4), False), True, None)
+1798873587.62 STATE before drag Pawn to e4 | Alien Gambit, move 1 of 6 |  | They are 1523, I play 1623 | elo 1623 |  | 
+1798873590.48 HELD arrow still there: True
+1798873590.81 APP arrow hidden
+1798873591.29 FACE ((), True)
+1798873591.59 STATE after drag Their turn | Even game | King's Pawn Game | They are 1523, I play 1623 | elo 1623 |  | 1. e4
+1798873592.10 APP arrow (((3, 6), (3, 4), False), True, None)
+1798873592.19 FACE (('move', 'P', 'True'), True)
+BUTTON False
+1798873593.06 APP arrow hidden
+1798873593.40 FACE ((), True)
+1798873594.11 APP arrow (((1, 7), (2, 5), False), True, None)
+1798873594.17 FACE (('move', 'N', 'True'), True)
+1798873595.27 APP arrow hidden
+1798873595.70 FACE ((), True)
+1798873596.31 APP arrow (((2, 5), (4, 4), True), True, None)
+1798873596.34 FACE (('move', 'N', 'True'), True)
+1798873597.36 APP arrow hidden
+1798873597.70 FACE ((), True)
+1798873598.44 APP arrow (((4, 4), (6, 3), False), True, None)
+1798873598.51 FACE (('move', 'N', 'True'), True)
+1798873599.57 APP arrow hidden
+1798873599.94 FACE ((), True)
+1798873600.75 APP arrow (((6, 3), (5, 1), True), True, None)
+1798873600.85 FACE (('move', 'N', 'True'), True)
+1798873601.72 APP arrow hidden
+1798873602.06 FACE ((), True)
+1798873602.85 APP arrow (((6, 7), (5, 5), False), True, None)
+1798873602.97 FACE (('move', 'N', 'True'), True)
+1798873603.89 APP arrow hidden
+1798873604.33 FACE ((), True)
+1798873605.33 APP arrow (((2, 7), (4, 5), False), False, None)
+1798873605.36 FACE (('move', 'B', 'False'), True)
+1798873606.18 APP arrow hidden
+1798873606.71 FACE ((), True)
+1798873607.65 APP arrow (((5, 7), (3, 5), False), False, None)
+1798873607.73 FACE (('move', 'B', 'False'), True)
+1798873608.34 APP arrow hidden
+1798873608.51 STATE full strength, fastest Bishop to d3 | You're worse | Caro-Kann Defense: Alien Gambit | They are 1523, I play 1623 | elo 1623 |  | 1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 a5 8. Be3 a4
+1798873608.89 FACE ((), True)
+1798873609.53 APP arrow (((5, 5), (4, 3), False), False, None)
+1798873609.54 FACE (('move', 'N', 'False'), True)
+1798873609.66 APP arrow hidden
+1798873610.08 FACE ((), True)
+1798873611.10 APP arrow (((3, 5), (2, 4), False), False, None)
+1798873611.11 FACE (('move', 'B', 'False'), True)
+1798873611.21 APP arrow hidden
+1798873611.73 FACE ((), True)
+1798873612.67 APP arrow (((1, 6), (0, 5), True), False, None)
+1798873612.76 APP arrow hidden
+1798873612.76 FACE (('move', 'P', 'False'), True)
+1798873613.17 FACE ((), True)
+1798873614.19 APP arrow (((2, 4), (3, 3), True), False, None)
+1798873614.28 FACE (('move', 'B', 'False'), True)
+1798873614.34 APP arrow hidden
+1798873614.79 FACE ((), True)
+1798873615.68 APP arrow (((2, 6), (2, 4), False), False, None)
+1798873615.69 FACE (('move', 'P', 'False'), True)
+1798873615.81 APP arrow hidden
+1798873616.27 FACE ((), True)
+1798873617.12 APP arrow (((0, 7), (0, 6), True), False, None)
+1798873617.14 FACE (('move', 'R', 'False'), True)
+1798873617.21 APP arrow hidden
+1798873617.70 FACE ((), True)
+1798873618.62 APP arrow (((2, 4), (3, 3), True), False, None)
+1798873618.64 FACE (('move', 'P', 'False'), True)
+1798873618.77 APP arrow hidden
+1798873619.10 FACE ((), True)
+1798873620.11 APP arrow (((3, 7), (1, 5), False), False, None)
+1798873620.12 FACE (('move', 'Q', 'False'), True)
+1798873620.22 APP arrow hidden
+1798873620.85 FACE ((), True)
+1798873621.63 APP arrow (((1, 5), (1, 3), True), False, None)
+1798873621.64 FACE (('move', 'Q', 'False'), True)
+1798873621.76 APP arrow hidden
+1798873622.14 FACE ((), True)
+1798873623.10 APP arrow (((1, 3), (2, 2), False), False, None)
+1798873623.12 FACE (('move', 'Q', 'False'), True)
+1798873623.22 APP arrow hidden
+1798873623.67 RESULT (True, True)
+1798873623.71 FACE (('result', 'True', 'True'), True)
+1798873631.54 STATE after the end You won! | Checkmate | Caro-Kann Defense: Alien Gambit |  | elo None |  | 1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 a5 8. Be3 a4 9. Bd3 a3 10. Ne5+ Ke6 11. Bc4+ Qd5 12. bxa3 Rxa3 13. Bxd5+ cxd5 14. c4 Rxa2 15. Rxa2 b5 16. cxd5+ Kxd5 17. Qb3+ Kd6 18. Qxb5 Na6 19. Qc6#
+1798873634.52 STATE closed You won! | Checkmate | Caro-Kann Defense: Alien Gambit |  | elo None |  | 1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 a5 8. Be3 a4 9. Bd3 a3 10. Ne5+ Ke6 11. Bc4+ Qd5 12. bxa3 Rxa3 13. Bxd5+ cxd5 14. c4 Rxa2 15. Rxa2 b5 16. cxd5+ Kxd5 17. Qb3+ Kd6 18. Qxb5 Na6 19. Qc6#

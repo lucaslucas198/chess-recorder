@@ -1,0 +1,10 @@
+[Event "Recorded from screen"]
+[Site "?"]
+[Date "2027.01.02"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "0-1"]
+[RecorderSide "White"]
+
+{ [%eval 0.38] } 1. f3 { [%eval -0.77] } 1... e5 { [%eval 0.00] } 2. g4 { [%eval #-1] } 2... Qh4# 0-1

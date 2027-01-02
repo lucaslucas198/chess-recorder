@@ -1,0 +1,104 @@
+1798873700.82 PERM screen True mouse True
+SCREEN PySide6.QtCore.QRect(0, 0, 1024, 768) 1.0
+1798873701.39 FRONT US
+1798873701.39 FACE ((), False)
+1798873703.40 PRESS
+2027-01-02 07:08:24.566 Python[4383:18583] NSWindow warning: adding an unknown subview: <NSVisualEffectView: 0x158fee800>. Break on NSLog to debug.
+2027-01-02 07:08:24.574 Python[4383:18583] Call stack:
+(
+	0   AppKit                              0x0000000185e68a70 -[NSThemeFrame addSubview:] + 116
+	1   AppKit                              0x0000000185e685d0 -[NSView addSubview:positioned:relativeTo:] + 360
+	2   AppKit                              0x0000000185e683e4 -[NSThemeFrame addSubview:positioned:relativeTo:] + 52
+	3   libffi.dylib                        0x00000001945ef050 ffi_call_SYSV + 80
+	4   libffi.dylib                        0x00000001945f7af0 ffi_call_int + 1220
+	5   _objc.cpython-313-darwin.so         0x0000000113053eb4 PyObjCFFI_Caller + 1296
+	6   _objc.cpython-313-darwin.so         0x0000000113086dc4 objcsel_vectorcall + 1056
+	7   Python                              0x0000000103bfbc78 PyObject_Vectorcall + 84
+	8   Python                              0x0000000103db450c _PyEval_EvalFrameDefault + 35944
+	9   Python                              0x0000000103c00d7c method_vectorcall + 440
+	10  QtWidgets.abi3.so                   0x0000000108ca4738 _ZN14QWidgetWrapper15sbk_o_showEventEPKcS1_RN8Shiboken8GilStateERKNS2_10AutoDecRefEP10QShowEvent + 124
+	11  QtWidgets.abi3.so                   0x0000000108ca4640 _ZN14QWidgetWrapper9showEventEP10QShowEvent + 128
+	12  QtWidgets                           0x00000001098c202c _ZN7QWidget5eventEP6QEvent + 116
+	13  QtWidgets.abi3.so                   0x0000000108ca16c0 _ZN14QWidgetWrapper5eventEP6QEvent + 176
+	14  QtWidgets                           0x0000000109874a94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	15  QtWidgets                           0x0000000109875b14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	16  QtWidgets.abi3.so                   0x0000000109028bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	17  QtCore                              0x00000001048d3730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	18  QtWidgets                           0x00000001098bff3c _ZN14QWidgetPrivate11show_helperEv + 172
+	19  QtWidgets                           0x00000001098c1b74 _ZN14QWidgetPrivate10setVisibleEb + 1432
+	20  QtWidgets                           0x00000001098c138c _ZN7QWidget10setVisibleEb + 780
+	21  QtWidgets.abi3.so                   0x0000000108ca4474 _ZN14QWidgetWrapper10setVisibleEb + 172
+	22  QtWidgets.abi3.so                   0x0000000108ce72e8 _ZL20Sbk_QWidgetFunc_showP7_object + 80
+	23  Python                              0x0000000103c86080 cfunction_vectorcall_NOARGS + 100
+	24  Python                              0x0000000103db450c _PyEval_EvalFrameDefault + 35944
+	25  Python                              0x0000000103c00c54 method_vectorcall + 144
+	26  libpyside6.abi3.6.12.dylib          0x00000001047e6df4 _ZL26callPythonMetaMethodHelperRK5QListI10QByteArrayEPKcPPvP7_object + 444
+	27  libpyside6.abi3.6.12.dylib          0x00000001047e65c4 _ZN6PySide13SignalManager20callPythonMetaMethodE11QMetaMethodPPvP7_object + 108
+	28  libpyside6.abi3.6.12.dylib          0x00000001047e6404 _ZN20SignalManagerPrivate16qtPythonMetacallEP7QObjectPK11QMetaObjectRK11QMetaMethodiPPv + 820
+	29  libpyside6.abi3.6.12.dylib          0x00000001047e6c18 _ZN6PySide13SignalManager11qt_metacallEP7QObjectN11QMetaObject4CallEiPPv + 1032
+	30  QtCore                              0x000000010492798c _ZN11QMetaObject8activateEP7QObjectPKS_iPPv + 3732
+	31  QtCore                              0x000000010493ba60 _ZN6QTimer10timerEventEP11QTimerEvent + 216
+	32  QtCore.abi3.so                      0x00000001053622f0 _ZN13QTimerWrapper10timerEventEP11QTimerEvent + 140
+	33  QtCore                              0x000000010491f13c _ZN7QObject5eventEP6QEvent + 656
+	34  QtCore.abi3.so                      0x00000001053620dc _ZN13QTimerWrapper5eventEP6QEvent + 140
+	35  QtWidgets                           0x0000000109874a94 _ZN19QApplicationPrivate13notify_helperEP7QObjectP6QEvent + 336
+	36  QtWidgets                           0x0000000109875b14 _ZN12QApplication6notifyEP7QObjectP6QEvent + 468
+	37  QtWidgets.abi3.so                   0x0000000109028bd4 _ZN19QApplicationWrapper6notifyEP7QObjectP6QEvent + 188
+	38  QtCore                              0x00000001048d3730 _ZN16QCoreApplication9sendEventEP7QObjectP6QEvent + 204
+	39  QtCore                              0x0000000104a7f4e8 _ZN14QTimerInfoList14activateTimersEv + 1284
+	40  libqcocoa.dylib                     0x0000000114af0b90 qt_plugin_instance + 53616
+	41  CoreFoundation                      0x0000000181f233e4 __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__ + 28
+	42  CoreFoundation                      0x0000000181f23378 __CFRunLoopDoSource0 + 172
+	43  CoreFoundation                      0x0000000181f230e4 __CFRunLoopDoSources0 + 232
+	44  CoreFoundation                      0x0000000181f21d38 __CFRunLoopRun + 840
+	45  CoreFoundation                      0x0000000181f21368 CFRunLoopRunSpecific + 572
+	46  HIToolbox                           0x000000018d9cf27c RunCurrentEventLoopInMode + 324
+	47  HIToolbox                           0x000000018d9d24e8 ReceiveNextEventCommon + 676
+	48  HIToolbox                           0x000000018db5d484 _BlockUntilNextEventMatchingListInModeWithFilter + 76
+	49  AppKit                              0x0000000185e47a34 _DPSNextEvent + 684
+	50  AppKit                              0x00000001867e65cc -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] + 688
+	51  AppKit                              0x0000000185e3abe4 -[NSApplication run] + 480
+	52  libqcocoa.dylib                     0x0000000114af1800 qt_plugin_instance + 56800
+	53  QtCore                              0x00000001048dc6f4 _ZN10QEventLoop4execE6QFlagsINS_17ProcessEventsFlagEE + 576
+	54  QtCore                              0x00000001048d3428 _ZN16QCoreApplication4execEv + 228
+	55  QtWidgets.abi3.so                   0x000000010905e044 _ZL25Sbk_QApplicationFunc_execP7_object + 44
+	56  Python                              0x0000000103c86080 cfunction_vectorcall_NOARGS + 100
+	57  Python                              0x0000000103db450c _PyEval_EvalFrameDefault + 35944
+	58  Python                              0x0000000103da8ee0 PyEval_EvalCode + 132
+	59  Python                              0x0000000103e641e4 run_eval_code_obj + 100
+	60  Python                              0x0000000103e63b10 run_mod + 148
+	61  Python                              0x0000000103e62068 _PyRun_File + 156
+	62  Python                              0x0000000103e619b0 _PyRun_SimpleFile + 260
+	63  Python                              0x0000000103e615ec _PyRun_AnyFile + 80
+	64  Python                              0x0000000103e8de2c pymain_run_file_obj + 160
+	65  Python                              0x0000000103e8d35c pymain_run_file + 76
+	66  Python                              0x0000000103e8c710 Py_RunMain + 1084
+	67  Python                              0x0000000103e8e138 pymain_main + 476
+	68  Python                              0x0000000103e8e294 Py_BytesMain + 44
+	69  dyld                                0x0000000181a96b98 start + 6076
+)
+1798873704.59 FACE ((), True)
+1798873705.02 FRAMES menu 40 gap median 70 ms, longest 86 ms, painting 2.3 ms
+1798873705.02 FRAMES way in 15 gap median 71 ms, longest 131 ms, painting 2.7 ms
+1798873705.02 MAIN visible True menu False opacity 1.0 timer True
+1798873705.10 FRONT Google Chrome 4142
+1798873705.40 APP arrow (((4, 6), (4, 4), False), False, None)
+1798873705.46 FACE (('move', 'P', 'False'), True)
+1798873705.97 TRAY PySide6.QtCore.QRect(781, 0, 38, 24)
+1798873709.21 APP arrow hidden
+1798873709.39 FACE ((), True)
+1798873709.98 CLICK our window PySide6.QtCore.QPoint(859, 283)
+1798873710.31 FRONT US
+1798873710.33 FRONT Google Chrome 4142
+1798873710.49 APP arrow (((4, 6), (4, 5), False), False, None)
+1798873710.54 FACE (('move', 'P', 'False'), True)
+1798873711.09 APP arrow hidden
+1798873711.50 STATE so far Thinking… |  | Barnes Opening | They are 1523, I play 1623 | elo 1623 |  | 1. f3 e5
+1798873711.64 APP arrow (((2, 6), (2, 5), False), False, None)
+1798873712.56 APP arrow hidden
+1798873712.85 FACE ((), True)
+1798873713.57 RESULT (False, True)
+1798873713.59 FACE (('result', 'False', 'True'), True)
+1798873721.48 STATE after the end You lost | Checkmate | Barnes Opening: Fool's Mate | They are 1523, I play 1623 | elo 1623 |  | 1. f3 e5 2. g4 Qh4#
+1798873724.55 STATE no end reached You lost | Checkmate | Barnes Opening: Fool's Mate | They are 1523, I play 1623 | elo 1623 |  | 1. f3 e5 2. g4 Qh4#
+1798873724.63 STATE closed You lost | Checkmate | Barnes Opening: Fool's Mate | They are 1523, I play 1623 | elo 1623 |  | 1. f3 e5 2. g4 Qh4#
