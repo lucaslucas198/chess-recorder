@@ -1,16 +1,25 @@
 """Runs the whole loop against a pretend chess site and a scripted engine."""
+import random
 from concurrent.futures import Future
 
 import chess
+import chess.svg
+import cv2
+import numpy as np
 import pytest
+from PySide6.QtCore import QByteArray
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
 
+from chess_recorder import controller as controller_module
+from chess_recorder.ai import LABELS
 from chess_recorder.controller import MOUSE_TIME, WAY_BACK, Controller, Options
 from chess_recorder.engine import Analysis
 from chess_recorder.history import History
 from chess_recorder.openings import gambits, replies
 from chess_recorder.overlay import Arrow, arrow_mask
 from chess_recorder.tracker import GameTracker
-from chess_recorder.vision import square_at
+from chess_recorder.vision import cell_of, square_at
 
 from conftest import draw
 
@@ -29,12 +38,15 @@ class Site:
         key = (self.board.fen(), len(self.board.move_stack), self.bottom)
         if key != self.drawn:
             self.drawn, self.picture = key, draw(self.board, self.bottom, side=384)
-        image = self.picture.copy()
+        image = self.on_top(self.picture.copy())
         if self.arrow:
             image[self.covered] = (255, 140, 20)
         if self.popup:
             x, y, wide, high = (int(n * 48) for n in self.popup)
             image[y:y + high, x:x + wide] = (38, 36, 33)
+        return image
+
+    def on_top(self, image):
         return image
 
     def show_arrow(self, best, gambit, second):
@@ -100,7 +112,8 @@ def make(tmp_path):
         controller = Controller(site.grab, site, site.play, FirstMoveEngine(),
                                 GameTracker(tmp_path / "games"), Options(**options),
                                 tmp_path / "pieces.npz")
-        return controller, Clock(controller)
+        site.clock = Clock(controller)
+        return controller, site.clock
     return build
 
 
@@ -714,3 +727,474 @@ def test_full_strength_gets_the_most_time(make):
         controller.engine.elo = elo
         clock.run(0.5)
         assert controller.engine.think_time == seconds
+
+
+# ------------------------------------------------- boards that never rest
+
+
+def paper(site):
+    """Where the squares themselves show, and not a man, 0/1."""
+    if site.drawn == site.papered:
+        return site.bare
+    cells = site.picture.reshape(8, 48, 8, 48, 3).astype(int)
+    bare = np.abs(cells - cells[:, 3:4, :, 44:45]).max(axis=4) < 12
+    site.papered, site.bare = site.drawn, bare.reshape(384, 384, 1)
+    return site.bare
+
+
+Y, X = np.mgrid[-1:1:48j, -1:1:48j]
+SPIRAL = 3 * np.arctan2(Y, X) + 5 * np.hypot(X, Y)
+
+
+def swirl(image, now, site):
+    """Light turns round behind the man that moved last, and on an empty square."""
+    bare = paper(site)
+    for column, row in {(3, 4)} | ({cell_of(site.board.peek().to_square, site.bottom)}
+                                   if site.board.move_stack else set()):
+        light = 0.5 + 0.5 * np.sin(SPIRAL + 9 * now)
+        area = np.s_[row * 48:row * 48 + 48, column * 48:column * 48 + 48]
+        part = (0.5 * light)[..., None] * bare[area]
+        image[area] = image[area] * (1 - part) + np.array((120, 230, 90)) * part
+    return image
+
+
+def sparks(image, now, _site):
+    """Dots everywhere and a flash of lightning, somewhere else all the time."""
+    dice = random.Random(int(now * 30))
+    for _ in range(40):
+        cv2.circle(image, (dice.randrange(384), dice.randrange(384)), dice.choice((1, 1, 2)),
+                   (230, 255, 220), -1, cv2.LINE_AA)
+    x = dice.randrange(60, 320)
+    bolt = [(x + dice.randrange(-20, 20), y) for y in range(140, 260, 20)]
+    cv2.polylines(image, [np.array(bolt)], False, (250, 240, 200), 2, cv2.LINE_AA)
+    return image
+
+
+def pulse(image, now, _site):
+    """All of it turns blue and back."""
+    return cv2.add(image, (30 + 30 * np.sin(5.5 * now), 0, 0, 0))
+
+
+def storm(image, now, site):
+    return sparks(pulse(swirl(image, now, site), now, site), now, site)
+
+
+class MovingSite(Site):
+    def __init__(self, effect, *args, **more):
+        super().__init__(*args, **more)
+        self.effect, self.slide, self.hidden, self.papered = effect, None, 0, None
+
+    def hide_arrow(self):
+        self.hidden += self.arrow is not None
+        super().hide_arrow()
+
+    def push(self, san, seconds=0.0):
+        """Play a move that takes a while to slide into place."""
+        move = self.board.parse_san(san)
+        man = self.board.piece_at(move.from_square)
+        before = self.board.copy()
+        before.remove_piece_at(move.from_square)
+        self.board.push(move)
+        self.slide = (draw(before, self.bottom, side=384, highlight=False), sprite(man), move,
+                      self.clock.now, seconds)
+
+    def on_top(self, image):
+        now = self.clock.now if hasattr(self, "clock") else 0.0
+        if self.slide:
+            picture, man, move, begin, seconds = self.slide
+            part = (now - begin) / seconds if seconds else 1.0
+            if part < 1:
+                a, b = (np.array(cell_of(s, self.bottom)) * 48 for s in (move.from_square,
+                                                                        move.to_square))
+                x, y = np.rint(a + (b - a) * part).astype(int)
+                image = picture.copy()
+                area = image[y:y + 48, x:x + 48]
+                area[:] = area * (1 - man[..., 3:] / 255) + man[..., :3]
+            else:
+                self.slide = None
+        return self.effect(image, now, self) if self.effect else image
+
+
+def sprite(man):
+    image = QImage(48, 48, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    painter = QPainter(image)
+    QSvgRenderer(QByteArray(chess.svg.piece(man).encode())).render(painter)
+    painter.end()
+    return np.frombuffer(image.constBits(), np.uint8).reshape(48, 48, 4).astype(float)
+
+
+def until(clock, done, limit=3.0):
+    """Seconds until `done`. Fails if that takes too long."""
+    begin = clock.now
+    while not done():
+        assert clock.now - begin < limit, "it never happened"
+        clock.run(clock.step)
+    return clock.now - begin
+
+
+class Smudges:
+    """Makes the network unsure about some squares: {square: {"P": 0.5, ".": 0.4}}.
+
+    Stands between the network and the app, so that the tests do not depend on what it can read.
+    """
+
+    def __init__(self, controller, site, squares=()):
+        self.squares, self.site, self.count = dict(squares), site, 0
+        self.only_with_arrow = False
+        self.plain, controller.ai.probabilities = controller.ai.probabilities, self
+
+    def __call__(self, board):
+        self.count += 1
+        table = self.plain(board)
+        if not self.only_with_arrow or self.site.arrow:
+            for name, chances in self.squares.items():
+                column, row = cell_of(chess.parse_square(name), self.site.bottom)
+                table[row * 8 + column] = 0.001
+                for label, chance in chances.items():
+                    table[row * 8 + column, LABELS.index(label)] = chance
+        return table
+
+
+@pytest.mark.parametrize("effect", [swirl, sparks, pulse, storm])
+def test_a_board_that_never_rests_is_read_and_keeps_its_arrow(make, effect):
+    site = MovingSite(effect)
+    controller, clock = make(site)
+    clock.step = 0.04
+    assert until(clock, lambda: site.arrow) < 1
+    clock.run(4)
+    assert len(site.shown) == 1 and not site.hidden  # no flicker
+    site.push("a3", 0.2)  # mostly under the arrow
+    assert until(clock, lambda: controller.tracker.board.move_stack) < 0.8
+    clock.run(1)
+    assert site.arrow is None and controller.title == "Their turn"
+
+
+GAME = "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 Qd2 Be7 O-O-O O-O".split()
+
+
+@pytest.mark.parametrize("bottom", [chess.WHITE, chess.BLACK])
+@pytest.mark.parametrize("effect, step, moves", [
+    (swirl, 0.04, 8), (sparks, 0.04, 8), (pulse, 0.04, 8), (storm, 0.04, 18),
+    (swirl, 0.015, 4), (pulse, 0.015, 4), (storm, 0.015, 8)])
+def test_a_whole_game_on_a_board_that_never_rests(make, effect, bottom, step, moves):
+    site = MovingSite(effect, bottom)
+    controller, clock = make(site)
+    clock.step = step
+    until(clock, lambda: controller.tracker.synced and controller.title)
+    for count, san in enumerate(GAME[:moves], 1):
+        clock.run(0.25)
+        site.shown.clear()
+        site.push(san, 0.2)
+        taken = until(clock, lambda: len(controller.tracker.board.move_stack) >= count, 1.5)
+        assert taken < 0.8
+        assert controller.tracker.board.move_stack == site.board.move_stack  # nothing made up
+        clock.run(0.3)
+        assert (site.arrow is not None) == (site.board.turn == bottom)
+        assert len(site.shown) == (site.board.turn == bottom)
+    assert not controller.lost
+
+
+@pytest.mark.parametrize("effect", [None, swirl, storm])
+@pytest.mark.parametrize("fen, move, seconds", [
+    (chess.STARTING_FEN, "e4", 0.6), (chess.STARTING_FEN, "Nf3", 0.5),
+    ("7k/8/8/8/8/8/5PPP/R6K w - - 0 1", "Ra7", 0.3),
+    ("7k/8/8/8/8/8/5PPP/R6K w - - 0 1", "Ra7", 1.2),
+    ("6k1/8/8/8/8/8/5PPP/B6K w - - 0 1", "Be5", 0.5)])
+def test_a_piece_on_its_way_is_not_a_position(make, effect, fen, move, seconds):
+    site = MovingSite(effect, fen=fen)
+    controller, clock = make(site)
+    thinks_nothing(controller)
+    clock.step = 0.015
+    clock.run(1.2)
+    known = controller.tracker.board.fen()
+    assert controller.tracker.synced
+    site.push(move, seconds)
+    clock.run(0.03)
+    while site.slide:  # its last few pixels make no difference
+        clock.run(0.015)
+        assert controller.tracker.board.fen() in (known, site.board.fen())
+    until(clock, lambda: controller.tracker.board.fen() != known, 0.5)
+    assert controller.tracker.board.move_stack == site.board.move_stack
+
+
+def thinks_nothing(controller):
+    controller.engine.look = lambda _board: None
+
+
+def test_auto_play_keeps_its_time_on_a_board_that_never_rests(make):
+    site = MovingSite(storm)
+    controller, clock = make(site, auto_move=True, pace=0.6)
+    clock.step = 0.015
+    until(clock, lambda: site.played)
+    for reply in ("a6", "b6", "Nc6", "e5", "Qe7"):
+        clock.run(0.5)
+        count = len(site.played)
+        site.push(reply)
+        taken = until(clock, lambda: len(site.played) > count)
+        assert abs(taken + MOUSE_TIME - 0.6) < 0.08
+    clock.run(1)
+    assert controller.tracker.board.move_stack == site.board.move_stack
+    assert controller.options.auto_move and len(site.played) == 6
+
+
+def test_the_arrow_stays_while_a_piece_is_dragged_over_a_moving_board(make):
+    site = MovingSite(swirl)
+    controller, clock = make(site)
+    clock.step = 0.04
+    clock.run(1)
+    controller.holding = lambda: True
+    site.push("e4", 3)  # by hand, and slowly
+    clock.run(2.9)
+    assert site.arrow and not site.hidden and not controller.tracker.board.move_stack
+    clock.run(0.2)
+    controller.holding = lambda: False
+    until(clock, lambda: controller.tracker.board.move_stack, 0.6)
+    assert controller.tracker.moves_text() == "1. e4"
+
+
+@pytest.mark.parametrize("effect", [None, swirl])
+@pytest.mark.parametrize("bottom", [chess.WHITE, chess.BLACK])
+def test_a_badge_over_the_piece_that_moved(make, effect, bottom):
+    """Sites put a star on the piece that moved last, and then nobody can tell what it is."""
+    site = MovingSite(effect, bottom)
+    controller, clock = make(site)
+    clock.step = 0.04
+    smudges = Smudges(controller, site)
+    until(clock, lambda: controller.tracker.synced)
+    for count, san in enumerate(GAME, 1):
+        clock.run(0.2)
+        site.shown.clear()
+        site.push(san, 0.2)
+        move = site.board.peek()
+        man = site.board.piece_at(move.to_square).symbol()
+        smudges.squares = {chess.square_name(move.to_square): {man: 0.5, "Q": 0.3, "b": 0.15}}
+        if count % 3 == 0:  # and something on an empty square, and on the king
+            smudges.squares.update(h5={".": 0.6, "p": 0.3}, **{
+                chess.square_name(site.board.king(chess.BLACK)): {"k": 0.5, "r": 0.4}})
+        assert until(clock, lambda: len(controller.tracker.board.move_stack) >= count, 1.5) < 0.8
+        assert controller.tracker.board.move_stack == site.board.move_stack
+        clock.run(0.3)
+        assert len(site.shown) == (site.board.turn == bottom)
+    assert not controller.lost
+
+
+@pytest.mark.parametrize("effect", [None, swirl])
+def test_an_unclear_square_never_makes_up_a_move(make, effect):
+    site = MovingSite(effect)
+    controller, clock = make(site)
+    clock.run(1)
+    smudges = Smudges(controller, site)
+    for squares in ({"e2": {"P": 0.5, ".": 0.4}, "e4": {".": 0.5, "P": 0.4}},
+                    {"g1": {".": 0.6, "N": 0.3}, "f3": {"q": 0.6}},
+                    {"d1": {"K": 0.5, "q": 0.4}, "e1": {"Q": 0.5}},
+                    {"a2": {"P": 0.3}, "b2": {"B": 0.5}, "c2": {".": 0.5}, "d2": {"p": 0.5}}):
+        smudges.squares = squares
+        site.popup = (3, 3, 0.2, 0.2)  # so that it looks again
+        clock.run(2)
+        site.popup = None
+        clock.run(2)
+        assert not controller.tracker.board.move_stack and site.board.fen() == chess.STARTING_FEN
+    smudges.squares = {}
+    clock.run(1)
+    assert site.arrow and not controller.lost
+
+
+def test_too_many_unclear_squares_are_refused(make):
+    site = Site()
+    controller, clock = make(site)
+    clock.run(1)
+    Smudges(controller, site, {f"{file}2": {"P": 0.5} for file in "abcdefgh"})
+    site.board.push_san("e4")
+    clock.run(3)
+    assert controller.lost and not controller.tracker.board.move_stack
+
+
+@pytest.mark.parametrize("effect", [None, sparks])
+def test_without_a_known_position_nothing_is_filled_in(make, effect):
+    site = MovingSite(effect, fen=MIDDLE)
+    controller, clock = make(site)
+    smudges = Smudges(controller, site, {"c3": {".": 0.6, "N": 0.3}})
+    clock.run(4)
+    assert controller.lost and not controller.tracker.synced and not site.shown
+    smudges.squares = {}
+    site.popup = (3, 3, 0.2, 0.2)  # so that it looks again
+    clock.run(1)
+    assert site.arrow
+
+
+def test_sparks_are_looked_past_by_reading_more_than_once(make):
+    """Each time another square is unclear, so that no single picture can be read."""
+    site = MovingSite(swirl, fen=MIDDLE)
+    controller, clock = make(site)
+    smudges = Smudges(controller, site)
+    plain, names = controller.ai.probabilities, ("c6", "e4", "g8", "b2")
+
+    def reads(board):
+        smudges.squares = {names[smudges.count % 4]: {"q": 0.5, ".": 0.4}}
+        return plain(board)
+
+    controller.ai.probabilities = reads
+    assert until(clock, lambda: site.arrow) < 1.5
+    assert controller.tracker.board.piece_map() == site.board.piece_map()
+
+
+def test_a_misreading_under_the_arrow_does_not_make_it_flicker(make):
+    site = MovingSite(swirl)
+    controller, clock = make(site)
+    clock.step = 0.04
+    smudges = Smudges(controller, site, {"a2": {".": 0.99}})  # a man that seems to be gone
+    smudges.only_with_arrow = True
+    clock.run(6)
+    assert len(site.shown) <= 3 and site.arrow
+    smudges.squares = {}
+    site.push("a3", 0.2)
+    until(clock, lambda: controller.tracker.board.move_stack)
+
+
+def test_a_slow_capture_on_a_sparkling_board(make):
+    """The square it leaves is unclear now and then, and the man it takes stands there until the end."""
+    site = MovingSite(swirl, fen="6k1/5ppp/8/3p4/8/8/3R1PPP/6K1 w - - 0 1")
+    controller, clock = make(site)
+    with_mate(controller, "d2d5")
+    clock.step = 0.04
+    clock.run(1)
+    smudges = Smudges(controller, site)
+    plain = controller.ai.probabilities
+
+    def blinks(board):
+        smudges.squares = {"d2": {".": 0.5, "Q": 0.3}} if smudges.count % 3 == 2 else {}
+        return plain(board)
+
+    controller.ai.probabilities = blinks
+    site.shown.clear()
+    site.push("Rxd5", 0.9)
+    assert until(clock, lambda: controller.tracker.board.move_stack) < 1.5
+    assert not site.shown and controller.tracker.board.peek().uci() == "d2d5"
+
+
+def test_one_wrong_look_does_not_take_the_arrow_away(make):
+    site = MovingSite(swirl)
+    controller, clock = make(site)
+    clock.step = 0.04
+    clock.run(1)
+    smudges = Smudges(controller, site)
+    for name in ("a2", "e2", "g8"):
+        smudges.squares = {name: {".": 0.99}}
+        clock.run(0.04)
+        smudges.squares = {}
+        clock.run(0.4)
+    assert not site.hidden and site.arrow
+
+
+def test_two_flashes_apart_are_not_an_agreement(make):
+    """Between them the board looked different, so neither was there to stay."""
+    site = MovingSite(None)
+    controller, clock = make(site)
+    clock.run(0.5)
+    site.board.push_san("a3")  # Black's turn, so no arrow
+    clock.run(0.5)
+    start = chess.Board()
+    start.push_san("a3")
+    readings = []
+    for san in ("e5", "d5"):
+        after = start.copy()
+        after.push_san(san)
+        readings.append(after.piece_map())
+    one, flash = readings
+    for tick, reading in enumerate((one, flash, one, one, flash)):
+        controller._read_frame, controller._reading = np.zeros((384, 384, 3), np.uint8), reading
+        believed = controller._believe(50 + 0.05 * tick, False)
+    assert not believed
+
+
+def test_a_slide_that_ends_as_the_glow_fades_is_still_noticed(make):
+    """From then on the board hardly changes, but it is never quite the same either."""
+    glow = {"on": True}
+
+    def fading(image, now, site):
+        if glow["on"]:
+            return swirl(image, now, site)
+        image[380:384, 200:204] = int(now * 1000) % 200
+        return image
+
+    site = MovingSite(fading, chess.BLACK)
+    controller, clock = make(site)
+    clock.step = 0.02
+    clock.run(1)
+    site.push("e4", 0.5)
+    clock.run(0.46)
+    glow["on"] = False
+    assert until(clock, lambda: site.arrow) < 0.5
+
+
+@pytest.mark.parametrize("effect", [swirl, pulse])
+def test_a_menu_over_a_board_that_never_rests(make, effect):
+    site = MovingSite(effect, fen=MIDDLE)
+    controller, clock = make(site)
+    clock.run(1.5)
+    before = controller.tracker.board.piece_map()
+    site.popup = (0, 4, 4, 3)
+    clock.run(4)
+    assert controller.lost and controller.tracker.board.piece_map() == before
+    site.popup = None
+    clock.run(1)
+    assert not controller.lost and site.arrow
+    site.push("Bb5", 0.2)
+    clock.run(1)
+    assert controller.tracker.board.peek().uci() == "f1b5"
+
+
+@pytest.mark.parametrize("effect", [swirl, pulse])
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (0, 0, 8, 5)])
+def test_a_win_counts_on_a_board_that_never_rests(make, effect, popup):
+    site = MovingSite(effect, fen=MATE_IN_ONE)
+    controller, clock = make(site)
+    with_mate(controller, "a1a8")
+    clock.step = 0.04
+    clock.run(1.5)
+    site.popup = popup
+    clock.run(2)
+    assert not site.results  # a menu is not the end
+    site.popup = None
+    clock.run(1)
+    site.push("Ra8#")
+    clock.run(0.28)
+    site.popup = popup
+    clock.run(2)
+    assert site.results == [(True, chess.WHITE)]
+
+
+@pytest.mark.parametrize("bottom", [chess.WHITE, chess.BLACK])
+def test_nothing_is_worked_out_again_at_rest(make, monkeypatch, bottom):
+    site = Site(bottom)
+    controller, clock = make(site)
+    smudges = Smudges(controller, site)
+    clock.run(1)
+    count, split = smudges.count, []
+    monkeypatch.setattr(controller_module.cv2, "split",
+                        lambda picture, real=cv2.split: split.append(1) or real(picture))
+    clock.run(3)
+    assert smudges.count == count
+    assert len(split) == (60 if bottom else 0)  # once a look: is the arrow still right?
+
+
+@pytest.mark.parametrize("effect", [None, swirl, pulse])
+@pytest.mark.parametrize("popup", [(2, 2, 4, 4), (1, 2, 6, 4)])
+def test_the_result_stays_while_a_window_covers_the_finished_game(make, effect, popup):
+    fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"  # men under the window
+    site = MovingSite(effect, fen=fen) if effect else Site(fen=fen)
+    controller, clock = make(site)
+    with_mate(controller, "h5f7")
+    clock.step = 0.04
+    clock.run(1.5)
+    site.board.push_uci("h5f7")
+    clock.run(1)  # the mate is seen first, the window comes later
+    site.popup = popup
+    clock.run(7)
+    assert controller.title == "You won!" and not controller.lost
+    site.popup = None
+    site.board = chess.Board()  # the next game
+    controller.engine = FirstMoveEngine()
+    clock.run(3)
+    assert controller.title != "You won!" and site.arrow

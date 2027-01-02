@@ -39,25 +39,21 @@ def same(a: np.ndarray, b: np.ndarray) -> bool:
 
 def find_board(image: np.ndarray) -> Optional[Rect]:
     """Locate a board in a BGR image from the 7x7 grid where squares meet."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     # The finer probe is for small boards, whose pieces nearly touch the corners.
-    found = _find_board(image, patch=5, off=5) or _find_board(image, patch=3, off=3)
-    if found or min(image.shape[:2]) < 300:
-        return found
-    # On boards with a busy pattern, such as newspaper, the corners only show from afar.
-    small = cv2.resize(image, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
-    found = _find_board(cv2.medianBlur(small, 5), patch=3, off=5)
-    if found is None or min(found.x, found.y) < -2 or max(
-            found.x - small.shape[1], found.y - small.shape[0]) + found.size > 2:
-        return None  # from afar, only a whole board counts
-    return Rect(*(2 * side for side in found))
+    for patch, off in ((5, 5), (3, 3)):
+        found = _find_board(gray, patch, off)
+        if found and not _goes_on(gray, found):
+            return found
+    return _find_hidden(gray)
 
 
-def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:
-    corners = _checker_corners(image, patch, off)
+def _find_board(gray: np.ndarray, patch: int, off: int) -> Optional[Rect]:
+    corners = _checker_corners(gray, patch, off)
     if len(corners) < 30:
         return None
     xs, ys, signs = corners[:, 0], corners[:, 1], corners[:, 2]
-    height, width = image.shape[:2]
+    height, width = gray.shape
 
     # +1 / -1 where a corner of that polarity lies within 2 px.
     lookup = np.zeros((2, height, width), np.uint8)
@@ -102,21 +98,15 @@ def _find_board(image: np.ndarray, patch: int, off: int) -> Optional[Rect]:
             k = int(np.argmin(distance))
             if distance[k] <= 3.5:
                 cols.append(i), rows.append(j), mx.append(xs[k]), my.append(ys[k])
-    n = len(cols)
-    lhs = np.zeros((2 * n, 3))
-    lhs[:n, 0], lhs[:n, 2] = cols, 1
-    lhs[n:, 0], lhs[n:, 1] = rows, 1
-    solution, *_ = np.linalg.lstsq(lhs, np.array(mx + my, float), rcond=None)
-    step, oy, ox = solution
-    return Rect(float(ox - step), float(oy - step), float(step * 8))
+    step, ox, oy = _solve(np.array(cols), np.array(rows), np.array(mx), np.array(my))
+    return Rect(ox - step, oy - step, step * 8)
 
 
-def _checker_corners(image: np.ndarray, patch: int, off: int) -> np.ndarray:
+def _checker_corners(gray: np.ndarray, patch: int, off: int) -> np.ndarray:
     """Points where light/dark squares meet diagonally: rows of (x, y, sign).
 
     Compares four patch-sized areas whose centres lie `off` px from the point.
     """
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
     if min(height, width) <= 2 * off:
         return np.zeros((0, 3), int)
@@ -138,6 +128,207 @@ def _checker_corners(image: np.ndarray, patch: int, off: int) -> np.ndarray:
         points = np.rint(centres[1:][stats[1:, cv2.CC_STAT_AREA] <= 120]).astype(int)
         found.append(np.column_stack((points, np.full(len(points), sign))))
     return np.concatenate(found)[:4000]
+
+
+II, JJ = np.meshgrid(np.arange(7), np.arange(7))  # column and row of the inner corners
+SIGNS = 1 - 2 * ((II + JJ) % 2)  # +1: light at the top left and bottom right
+
+
+def _find_hidden(gray: np.ndarray) -> Optional[Rect]:
+    """A board whose corners are partly lost under glow, lines, badges or a rough texture.
+
+    Every place and size is tried on a small map of the corners, and the whole grid counts
+    together, so that no single corner has to be there.
+    """
+    shrink = max(1, round(max(gray.shape) / 720))
+    small = cv2.resize(gray, None, fx=1 / shrink, fy=1 / shrink, interpolation=cv2.INTER_AREA)
+    if min(small.shape) < 130:
+        return None
+    votes = _votes(small, 5, 4)
+    kernel = np.ones((5, 5), np.uint8)
+    light, dark = cv2.max(cv2.dilate(votes, kernel), 0), cv2.min(cv2.erode(votes, kernel), 0)
+    coarse = (light + dark)[::4, ::4].copy()  # in one piece, which is faster to add up
+    for _ in range(3):
+        score, x, y, step = _best_grid(coarse)
+        if score < 22 * FULL:
+            return None
+        guess = _nudge(votes, 4 * x, 4 * y, 4 * step)
+        found = _fit(gray, *(shrink * (side + 0.5) - 0.5 for side in guess[:2]), shrink * guess[2])
+        if found and not _goes_on(gray, found):
+            return found
+        reach = int(7 * step) + 1  # look elsewhere
+        coarse[max(0, int(y - step)):y + reach, max(0, int(x - step)):x + reach] = 0
+    return None
+
+
+FULL = 8  # votes of a clear corner
+
+
+def _votes(gray: np.ndarray, patch: int, off: int) -> np.ndarray:
+    """How clearly two light and two dark squares meet: above 0 if the top left is light."""
+    mean = cv2.copyMakeBorder(cv2.blur(gray, (patch, patch)), off, off, off, off,
+                              cv2.BORDER_REPLICATE)
+    near, far = slice(0, -2 * off), slice(2 * off, None)
+    a, b, c, d = mean[near, near], mean[far, far], mean[near, far], mean[far, near]
+    light = cv2.subtract(cv2.min(a, b), cv2.max(c, d))  # `subtract` stops at 0
+    dark = cv2.subtract(cv2.min(c, d), cv2.max(a, b))
+    return cv2.min(light, FULL).astype(np.int16) - cv2.min(dark, FULL)
+
+
+def _best_grid(votes: np.ndarray) -> Tuple[int, int, int, float]:
+    """The 7x7 grid with the most votes: score, first corner, step."""
+    best = (0, 0, 0, 0.0)
+    height, width = votes.shape
+    for step in np.arange(5, (min(height, width) - 1) / 6, 0.25):
+        shifts = np.rint(np.arange(7) * step).astype(int)
+        total = _in_turn([votes[:, shift:width - shifts[6] + shift] for shift in shifts])
+        total = _in_turn([total[shift:height - shifts[6] + shift] for shift in shifts])
+        y, x = divmod(int(total.argmax()), total.shape[1])
+        if total[y, x] > best[0]:
+            best = (int(total[y, x]), x, y, float(step))
+    return best
+
+
+def _in_turn(parts: List[np.ndarray]) -> np.ndarray:
+    """The first minus the second plus the third, and so on."""
+    total = parts[0] - parts[1]
+    for i, part in enumerate(parts[2:]):
+        (np.subtract if i % 2 else np.add)(total, part, out=total)
+    return total
+
+
+def _nudge(votes: np.ndarray, x: float, y: float, step: float) -> Tuple[float, float, float]:
+    """The middle of the grids around a first guess that fit best."""
+    votes = cv2.blur(votes.astype(np.float32), (3, 3))
+    around = np.arange(-8, 9)
+    steps = step + np.arange(-2, 2.1, 0.25)
+    scores = np.zeros((len(steps), 17, 17), np.float32)
+    height, width = votes.shape
+    for k, wide in enumerate(steps):
+        cols = np.rint(x + 3 * (step - wide) + np.add.outer(np.arange(7) * wide, around))
+        rows = np.rint(y + 3 * (step - wide) + np.add.outer(np.arange(7) * wide, around))
+        rows = rows.clip(0, height - 1).astype(int)
+        cols = cols.clip(0, width - 1).astype(int)
+        part = votes[rows][:, :, cols]
+        scores[k] = np.einsum("jyix,ji->yx", part, SIGNS)
+    k, dy, dx = np.nonzero(scores >= scores.max() * 0.98)
+    wide = steps[k]
+    return (float((x + 3 * (step - wide) + around[dx]).mean()),
+            float((y + 3 * (step - wide) + around[dy]).mean()), float(wide.mean()))
+
+
+def _fit(gray: np.ndarray, x: float, y: float, step: float) -> Optional[Rect]:
+    """The exact board near a first guess of its first inner corner, or None."""
+    patch = max(3, round(step * 0.1)) | 1
+    off = patch // 2 + max(1, round(step * 0.04))
+    reach = max(3, round(step * 0.1))
+    edge = reach + patch + off + 2
+    left, top = int(x) - edge, int(y) - edge
+    size = int(6 * step) + 2 * edge + 2
+    # What lies outside the picture is flat, so nothing meets there.
+    height, width = gray.shape
+    part = gray[max(0, top):top + size, max(0, left):left + size]
+    part = cv2.copyMakeBorder(part, max(0, -top), max(0, top + size - height), max(0, -left),
+                              max(0, left + size - width), cv2.BORDER_REPLICATE)
+    votes = _votes(part, patch, off)
+    cols = np.rint(x - left + II * step).astype(int).ravel()
+    rows = np.rint(y - top + JJ * step).astype(int).ravel()
+    span = np.arange(-reach, reach + 1)
+    windows = votes[(rows[:, None] + span)[:, :, None], (cols[:, None] + span)[:, None, :]]
+    windows = (windows * SIGNS.ravel()[:, None, None]).clip(0).astype(np.float32)
+    peaks = windows.max((1, 2))
+    windows *= windows >= 0.8 * peaks[:, None, None]
+    weights = windows.sum((1, 2)) + 1e-6
+    mx = cols + (windows.sum(1) * span).sum(1) / weights
+    my = rows + (windows.sum(2) * span).sum(1) / weights
+    sharp = peaks >= 2
+    good = sharp
+    for limit in (reach, 3, 2, 2):
+        if good.sum() < 20:
+            return None
+        step, ox, oy = _solve(II.ravel()[good], JJ.ravel()[good], mx[good], my[good])
+        away = np.maximum(np.abs(mx - ox - II.ravel() * step), np.abs(my - oy - JJ.ravel() * step))
+        good = sharp & (away <= limit)
+    board = Rect(ox + left - step, oy + top - step, step * 8)
+    # On a rough or hand-drawn board the corners are off, and the outer edges know better.
+    if np.median(away[sharp]) > max(0.4, step * 0.0118):
+        return _by_edges(gray, board)
+    return board
+
+
+def _by_edges(gray: np.ndarray, board: Rect) -> Optional[Rect]:
+    """The board between its four outer edges, where its squares are not all the same size."""
+    step = board.size / 8
+    reach = max(4, round(step * 0.12))
+    sides = []
+    for across, start, along in ((gray, board.x, board.y), (gray.T, board.y, board.x)):
+        lines = across[max(0, int(along + step / 8)):int(along + board.size - step / 8):2]
+        for middle in (start, start + board.size):
+            first = round(middle) - reach - 3
+            span = np.arange(first, first + 2 * reach + 7).clip(0, lines.shape[1] - 1)
+            strip = lines[:, span].astype(np.int16)
+            # An edge is one all the way along.
+            jump = np.abs(strip[:, 2:-1] + strip[:, 3:] - strip[:, :-3] - strip[:, 1:-2])
+            jump = np.percentile(jump, 30, axis=0) / 2
+            peak = jump.max()
+            if peak < 4:
+                return None
+            clear = np.nonzero(jump > 0.4 * peak)[0]  # the outermost: squares may have a frame
+            sides.append(float(first + 2 + (clear[0] + 1 if middle == start else clear[-1] - 1)))
+    left, right, top, bottom = sides
+    if abs(right - left - bottom + top) > 2.5:
+        return None
+    size = (right - left + bottom - top) / 2
+    return Rect((left + right - size) / 2, (top + bottom - size) / 2, size)
+
+
+def _solve(cols: np.ndarray, rows: np.ndarray, mx: np.ndarray, my: np.ndarray
+           ) -> Tuple[float, float, float]:
+    """Step and first corner of the grid nearest to the measured corners."""
+    n = len(cols)
+    lhs = np.zeros((2 * n, 3))
+    lhs[:n, 0], lhs[:n, 1] = cols, 1
+    lhs[n:, 0], lhs[n:, 2] = rows, 1
+    solution, *_ = np.linalg.lstsq(lhs, np.concatenate((mx, my)).astype(float), rcond=None)
+    step, ox, oy = (round(float(side), 6) for side in solution)  # 50, not 49.99999999
+    return step, ox, oy
+
+
+def _goes_on(gray: np.ndarray, board: Rect) -> bool:
+    """True if this is not 8x8 squares but part of a bigger pattern, or too few of them."""
+    step = board.size / 8
+    lines = np.arange(9)  # 0 and 8 are the outer edges, where nothing may meet
+    meets = _meet(gray, board.x + step * lines, board.y + step * lines)
+    meets *= (-1) ** np.add.outer(lines, lines)
+    usual = np.median(meets[1:8, 1:8])
+    if usual <= 1:
+        return True
+    meets = meets > max(1, usual * 0.25)
+    last = [side - 1 for side in gray.shape]
+    for side, start, limit in ((meets, board.y, last[0]), (meets.T, board.x, last[1])):
+        for outer, inner in ((0, 1), (8, 7)):
+            seen = 0 < start + step * inner < limit
+            if side[outer, 1:8].sum() >= 6 or seen and side[inner, 1:8].sum() < 2:
+                return True
+    # Squares three times as big also have their corners in the right places.
+    thirds = np.arange(1, 8) + 1 / 3
+    finer = _meet(gray, board.x + step * thirds, board.y + step * thirds) * SIGNS
+    return (finer > max(1, usual * 0.25)).sum() > 30
+
+
+def _meet(gray: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """`_votes` at a few points only: one row for each of `ys`. 0 outside the picture."""
+    step = xs[1] - xs[0]
+    size = max(3, round(step * 0.1))
+    gap = 1 + round(step * 0.04)
+    span = np.concatenate((np.arange(-size - gap, -gap), np.arange(gap, gap + size)))
+    cols, rows = (np.rint(np.add.outer(side, span)).astype(int) for side in (xs, ys))
+    height, width = gray.shape
+    part = gray[rows.clip(0, height - 1).ravel()][:, cols.clip(0, width - 1).ravel()]
+    mean = part.reshape(len(ys), 2, size, len(xs), 2, size).mean((2, 5)).transpose(0, 2, 1, 3)
+    a, b, c, d = mean[..., 0, 0], mean[..., 1, 1], mean[..., 0, 1], mean[..., 1, 0]
+    return (np.maximum(np.minimum(a, b) - np.maximum(c, d), 0)
+            - np.maximum(np.minimum(c, d) - np.maximum(a, b), 0))
 
 
 # -------------------------------------------------------------- reading it

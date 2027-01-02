@@ -42,7 +42,8 @@ should feel fast, calm and finished.
 
 See the top of the [releases](https://github.com/lucaslucas198/chess-recorder/releases) for what is out.
 
-1.9.0 is the first Windows version: installer, updates by themselves, and the same app. 1.8.0 teaches the app what to answer after each gambit. 1.7.0 makes the Elo numbers Chess.com ratings, fitted to real games. 1.6.2 lets Move time go down to 0.1 seconds (measured in a browser here: 0.12). 1.6.1 brought: a Move time range with a random time for each move, Auto-play beside a moving mouse,
+1.10.0 reads boards with effects on them (tints, gradients, glow, icons, hats, crowns), boards that never rest, and
+many more piece sets. 1.9.0 is the first Windows version: installer, updates by themselves, and the same app. 1.8.0 teaches the app what to answer after each gambit. 1.7.0 makes the Elo numbers Chess.com ratings, fitted to real games. 1.6.2 lets Move time go down to 0.1 seconds (measured in a browser here: 0.12). 1.6.1 brought: a Move time range with a random time for each move, Auto-play beside a moving mouse,
 an arrow without animation, a frame that is exactly the square, and a second arrow (More >
 Second-best move). There is no 1.6.0 release: 1.6.1 replaced it before it came out. 1.5.1 brought Esc, a Speed that is kept,
 "Match them" playing 100 points above the opponent, and updates that come by themselves. Only for
@@ -63,4 +64,6 @@ Still open:
 - Not tried: several screens.
 - Set Elo was fitted to Chess.com games in 1.7.0. Above 2700 it may be 200 points off. No games against
   people were played to confirm it.
-- The piece reader could be trained again with all the board styles collected so far.
+- The piece reader: White and Black can still be mixed up in a set it has never seen (`mixed_up` in `ai.py` catches
+  most of it). Test a new network on sets it was not trained on, not only on the user's pictures.
+- The user's own screenshots and piece pictures are private: they are not in this repository.

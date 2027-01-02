@@ -1,20 +1,29 @@
 # How `chess_recorder/pieces.onnx` was made
 
-A small network (about 180,000 numbers) that looks at one square and says which
+A small network (about 490,000 numbers) that looks at one square and says which
 piece stands on it. The app only needs the finished file, not this folder.
 
-It learned from 77 on-screen piece sets, drawn on many board colours and on
-pictures of 43 boards (wood, marble, leather, patterns) with highlights, move dots, labels, blur and noise: 39 from
-[Lichess](https://github.com/lichess-org/lila/tree/master/public/piece) and 38
-from Chess.com. The images belong to their authors and are not included here;
+It learned from 112 piece sets, drawn on many board colours and on
+pictures of 55 boards (wood, marble, leather, patterns): 42 from
+[Lichess](https://github.com/lichess-org/lila/tree/master/public/piece), 38
+from Chess.com, 8 from [PyChess](https://github.com/gbtami/pychess-variants), chess symbols and
+letters from fonts, and 2 cut out by hand. `train.py` also makes them odd on purpose (`painted`, `placed`:
+other colours, bent, mirrored, outlined) and puts things over them (`effects`, `dressed`: tints,
+gradients, sparks, glows, badges, arrows, belts, hats, crowns, wings). The images belong to their authors and are not included here;
 some of the Lichess sets are licensed for non-commercial use only.
 
-1. `collect.py FOLDER` gathers the images into `pieces_all.npz`.
-2. `train.py pieces_all.npz BOARDS pieces.onnx 26` trains for 26 minutes on 3 CPU cores.
-   `BOARDS` is a folder with pictures of empty boards.
-   A list of sets as the last argument keeps those out, to test on unseen pieces.
+1. `collect.py FOLDER [FONTS]` gathers the images into `pieces_all.npz`. Look at the `sheet.png` it makes.
+2. `train.py pieces_all.npz BOARDS pieces.onnx 14000` trains for 14,000 steps, about an hour on the graphics
+   chip of an M4. `BOARDS` is a folder with pictures of empty boards.
+   `--hold SET,SET` keeps sets out, to test on unseen pieces; `--more SET=4` shows a set more often.
 
-Needs `torch onnx numpy opencv-python-headless PySide6`.
+   `--helpers 6` lets six processor cores make the squares, which is about twice as fast. `--start OUT.onnx.pt
+   --skip 10000` goes on from an earlier run: the shipped file had 14,000 steps, then 5,000 more with five fonts added.
+
+Quiz every new network against the old one on sets neither has seen (Apple Symbols, STIX Two Math, Quivira and Unifont,
+also in other colours) and count wrong answers apart from unsure ones.
+
+Needs `torch onnx numpy opencv-python-headless resvg_py pillow`.
 
 ## Strength
 

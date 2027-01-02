@@ -7,6 +7,7 @@
 ![The arrow on a board, with the control window](docs/screenshot.png)
 
 - **Finds the board by itself**, at the start or in the middle of a game, White or Black
+- **Reads wild boards**: coloured, glowing or sparkling, with icons, hats or crowns on the pieces
 - **Stockfish 19** picks the move, at full strength or at an Elo you choose
 - **85 gambits** with pictures, offered when they fit the position
 - **Learns from your games**: how each gambit goes for you, and the moves that cost you before
@@ -160,7 +161,7 @@ in the Mac's menu bar, or beside the clock on Windows, has Auto-play, Pause and 
 | --- | --- |
 | No board found | Press **Select it by hand** and drag a square around the board. |
 | It asks for a permission that is already on | Quit the app and open it again. If that doesn't help, run the install line again. |
-| "Can't read the board" | Unusual pieces. Open a new game once and it learns them. |
+| "Can't read the board" | Very unusual pieces. Open a new game once and it learns them. |
 | Arrow for the wrong color | Can happen if you start in an endgame. **More > I play White** (or Black). |
 | It thinks it's the wrong turn | **More > It's my turn** (or their turn). The next move also corrects it. |
 | Their rating isn't found | It has to be visible above the board or beside its top half. Or set the Elo yourself. |

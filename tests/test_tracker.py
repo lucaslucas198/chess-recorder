@@ -98,3 +98,81 @@ def test_new_game_that_is_already_one_move_old(tracker):
         tracker.observe(after(*line[:n]).piece_map(), n)
     assert tracker.observe(after("d4").piece_map(), 9) == "new game"
     assert tracker.moves_text() == "1. d4" and len(list(tracker.games_dir.iterdir())) == 2
+
+
+# ------------------------------------------------- squares that can't be read
+
+
+def unclear(board, **squares):
+    """What is sure of a board, and the chances on the squares that are not: e4={"P": 0.5, ".": 0.4}."""
+    hidden = {chess.parse_square(name): chances for name, chances in squares.items()}
+    sure = {s: board.piece_at(s) for s in chess.SQUARES if s not in hidden}
+    return sure, lambda square, piece: hidden[square].get(piece.symbol() if piece else ".", 0.001)
+
+
+def test_a_covered_piece_that_did_not_move_is_filled_in(tracker):
+    for chances in ({"N": 0.5, "B": 0.4}, {"q": 0.6, ".": 0.3}):  # even if it looks like something else
+        assert tracker.complete(*unclear(chess.Board(), g1=chances)) == chess.Board().piece_map()
+
+
+@pytest.mark.parametrize("hidden", [
+    {"e4": {"P": 0.5, "p": 0.4}},  # where it landed
+    {"e2": {".": 0.5, "q": 0.3}},  # where it came from
+    {"e4": {"P": 0.5, "p": 0.4}, "b8": {"n": 0.5, "r": 0.4}, "h1": {"Q": 0.5}},
+])
+def test_a_move_to_or_from_an_unclear_square_is_filled_in(tracker, hidden):
+    board = after("e4")
+    assert tracker.complete(*unclear(board, **hidden)) == board.piece_map()
+
+
+def test_filling_in_never_invents_a_move(tracker):
+    start, moved = chess.Board(), after("e4")
+    lifted = after("e4")  # e2 is empty, but no pawn is seen on e4
+    lifted.remove_piece_at(chess.E4)
+    assert tracker.complete(*unclear(lifted, e4={".": 0.6, "q": 0.3})) is None
+    assert tracker.complete(*unclear(lifted, e4={"q": 0.5, "P": 0.02})) is None
+    assert tracker.complete(*unclear(lifted, d5={".": 0.6, "p": 0.3})) is None
+    # Both squares unclear: only if both speak for it.
+    both = {"e2": {"P": 0.4, ".": 0.4}, "e4": {"P": 0.4, ".": 0.4}}
+    assert tracker.complete(*unclear(moved, **both)) is None
+    both = {"e2": {"P": 0.02, ".": 0.6}, "e4": {"P": 0.6, ".": 0.1}}
+    assert tracker.complete(*unclear(moved, **both)) == moved.piece_map()
+    both = {"e2": {"P": 0.6, ".": 0.1}, "e4": {"P": 0.1, ".": 0.6}}
+    assert tracker.complete(*unclear(start, **both)) == start.piece_map()
+
+
+def test_two_moves_that_fit_need_a_clear_winner(tracker):
+    fen = "7k/P7/8/8/8/8/8/K7 w - - 0 1"
+    tracker.new_game(chess.Board(fen))
+    queen = after("a8=Q+", fen=fen)
+    assert tracker.complete(*unclear(queen, a8={"Q": 0.45, "B": 0.4})) is None
+    assert tracker.complete(*unclear(queen, a8={"Q": 0.6, "B": 0.05})) == queen.piece_map()
+
+
+def test_quick_answers_takebacks_and_new_games_are_filled_in(tracker):
+    tracker.observe(after("e4", "e5").piece_map(), 1)
+    hidden = {"c6": {"n": 0.5, "b": 0.4}}
+    both = after("e4", "e5", "Nf3", "Nc6")
+    assert tracker.complete(*unclear(both, **hidden)) == both.piece_map()
+    back = after("e4")
+    assert tracker.complete(*unclear(back, e7={"p": 0.5, "b": 0.4})) == back.piece_map()
+    for new in (chess.Board(), after("d4")):
+        for san in ("Nf3", "Nc6", "Bb5", "a6"):
+            tracker.board.push_san(san) if san in map(tracker.board.san, tracker.board.legal_moves) else None
+        assert tracker.complete(*unclear(new, b1={"N": 0.5, "K": 0.4})) == new.piece_map()
+    other = after("d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5")
+    assert tracker.complete(*unclear(other, **hidden)) is None
+
+
+@pytest.mark.parametrize("sans, passing", [
+    (["e3"], True), (["e4"], False), (["Nf3"], False), (["e4", "e6"], True), (["e4", "e5"], False),
+])
+def test_a_slide_may_not_have_ended_yet(tracker, sans, passing):
+    assert tracker.passing(after(*sans).piece_map()) is passing
+
+
+def test_a_rook_may_still_be_on_its_way(tracker):
+    fen = "7k/8/8/p7/8/8/8/R6K w - - 0 1"
+    tracker.new_game(chess.Board(fen))
+    assert tracker.passing(after("Ra4", fen=fen).piece_map())
+    assert not tracker.passing(after("Rxa5", fen=fen).piece_map())

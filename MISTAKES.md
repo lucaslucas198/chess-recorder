@@ -2,6 +2,15 @@
 
 Read this before changing anything. Newest first. One entry: what went wrong, and the rule.
 
+- **A new network looked perfect and wasn't.** It read all the user's pictures right, but was sure and wrong
+  about White and Black in sets it had never seen, more often than the old one. Rule: before a network goes
+  out, quiz the old and the new one on sets neither was trained on, and count wrong answers apart from unsure ones.
+- **On boards that glow and spark the app stopped seeing anything.** It waited for a still picture that
+  never came, and one unclear square threw the whole reading away. It was only ever tried on boards at
+  rest. Rule: try it on a board that never stops moving, with things lying over the pieces.
+- **Two piece sets were drawn wrong for the training.** Qt left out some fills, so black men looked
+  white, and the sets were left out as "bad" instead of being looked at. Rule: look at the overview
+  picture of the training data; if the network can't learn a set, first check the set.
 - **Windows hid mistakes that only a real Windows shows.** White title bars, networks that would not
   load from a folder with special letters, and a check that looked before the update was there. Rule:
   a new system is tried on that system, with the installed app and a look at the pictures, before

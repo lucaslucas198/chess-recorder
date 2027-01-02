@@ -70,6 +70,12 @@ the game as PGN, overlays a suggested move and can play it with the mouse.
   with sharp corners. Whatever `paint_arrow` paints must lie inside `arrow_mask`.
 - `Options.second` adds a purple arrow for the next best move, under the main one. Only then does
   the engine look for two lines, because that costs it a little strength.
+- Some boards never rest (glow, sparks, lightning). After `RESTLESS` seconds of movement they are read while
+  they move, and a change is believed once readings agree for `AGREE_FOR` (`_believe`). Our own arrow is
+  painted out first (`_read_through_arrow`). A board at rest takes the old, quick way.
+- A few unclear squares don't spoil a reading: `GameTracker.complete` fills them in from the game, and waits
+  if it isn't clear. Men that look the same for both sides (a gold knight) are learned as "one of two" and
+  settled the same way.
 - If the network can't read the starting position, exact templates are learned from it.
 - Keep the window simple: the move, auto-play, strength, three quiet buttons.
   The move time row only shows while auto-play is on.
